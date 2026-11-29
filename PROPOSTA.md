@@ -60,3 +60,9 @@ O encontro mostra o próximo movimento do adversário. Aparar um golpe carregado
 Quatro aparências acompanham os modos de letramento. A escolha muda o retrato e as cores do personagem. O baú reúne as ilustrações de equipamento, os níveis e o tempo de recarga. As conquistas registram o primeiro acerto de escrita, a vitória sobre um chefe, a primeira arma suprema e o fim da campanha. O navegador guarda a coleção entre aventuras.
 
 ![Retratos, equipamentos e conquistas da biblioteca](assets/acervo.webp)
+
+## Prévia de exploração no mapa
+
+A campanha web de Luma usa folhas de sprites e terrenos da versão 4.0.3 de Shattered Pixel Dungeon. Os quadros de caminhada e ataque acompanham o turno do herói. O jogador pode tocar para caminhar em oito direções, examinar uma casa, mirar com o arco a até quatro casas ou usar a lança a até duas. Uma parede bloqueia a linha de tiro. A recarga pertence ao equipamento e avança também ao caminhar ou esperar.
+
+[Abrir a prévia](https://viniciusandradde.github.io/pixel-dungeon/previa/) · [Fontes e licenças dos sprites](assets/shattered/ORIGEM.md)
