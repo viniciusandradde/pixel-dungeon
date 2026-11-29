@@ -1,0 +1,8 @@
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+<modelVersion>4.0.0</modelVersion><groupId>com.vsa</groupId><artifactId>literacy-web-poc</artifactId><version>0.1.0</version>
+<properties><maven.compiler.release>17</maven.compiler.release><project.build.sourceEncoding>UTF-8</project.build.sourceEncoding><teavm.version>0.12.0</teavm.version></properties>
+<build><plugins>
+<plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-compiler-plugin</artifactId><version>3.13.0</version></plugin>
+<plugin><groupId>org.codehaus.mojo</groupId><artifactId>build-helper-maven-plugin</artifactId><version>3.6.0</version><executions><execution><id>literacy</id><phase>generate-sources</phase><goals><goal>add-source</goal></goals><configuration><sources><source>../literacy/src/main/java</source></sources></configuration></execution></executions></plugin>
+<plugin><groupId>org.teavm</groupId><artifactId>teavm-maven-plugin</artifactId><version>${teavm.version}</version><executions><execution><goals><goal>compile</goal></goals></execution></executions><configuration><mainClass>com.vsa.web.BrowserProbe</mainClass><targetDirectory>${project.build.directory}/web</targetDirectory><targetFileName>probe.js</targetFileName><targetType>JAVASCRIPT</targetType></configuration></plugin>
+</plugins></build></project>
