@@ -1,0 +1,31 @@
+name: Shattered desktop baseline
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/shattered-desktop.yml'
+permissions:
+  contents: read
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Clone pinned original
+        run: |
+          git clone https://github.com/00-Evan/shattered-pixel-dungeon.git original
+          git -C original checkout --detach 0fbf411d7e785c4cd99e2459d5361e2c534d65f6
+      - name: Compile desktop and core
+        working-directory: original
+        run: bash gradlew --no-daemon :desktop:compileJava :core:compileJava
+      - name: Check web blockers
+        working-directory: original
+        run: |
+          git grep -nE 'new Thread|Thread\.sleep|\.wait\(|\.notify(All)?\(|java\.lang\.reflect|java\.io\.|gdx-freetype' -- core SPD-classes desktop > ../web-blockers.txt || test "$?" -eq 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-blockers
+          path: web-blockers.txt
