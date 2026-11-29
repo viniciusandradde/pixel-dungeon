@@ -14,7 +14,7 @@ A biblioteca em verde profundo e dourado dá lugar a paletas próprias em cada m
 
 - **Aprendiz, de 4 a 6 anos.** A criança ouve a palavra, vê uma pista ilustrada e digita a inicial. O acerto abre a escolha de arma. Uma tentativa de escrita pode ser repetida sem perder vida ou turno.
 - **Explorador, de 6 a 13 anos.** O combate começa com as armas disponíveis. A escrita acontece na coleta dos equipamentos e fragmentos. As primeiras fases mostram a palavra inteira. Depois há lacunas e ditado com repetição.
-- Aos seis anos, a família pode escolher qualquer uma das duas experiências. Cada fase concluída abre um novo ponto de partida salvo no navegador.
+- Aos seis anos, a família pode escolher qualquer uma das duas experiências. O navegador salva a posição no mapa, os itens recolhidos e o último turno estável. Ao perder toda a vida, a aventura recomeça com os recursos do início da fase.
 
 ## Campanha
 

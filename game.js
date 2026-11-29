@@ -179,7 +179,7 @@ function walk(path) {
     if (next) {
       step(next);
       if (state.path.length) routeTimer = setTimeout(tick, 125);
-    } else interact();
+    } else { interact();saveProgress(); }
   }
   tick();
 }
@@ -189,6 +189,7 @@ function step(point) {
   revealNearby();
   interact();
   draw();
+  saveProgress();
 }
 const sprites = {
   hero: ['.....yyyy.......','....yggggy......','...gggggggg.....','..gggggggggg....','...bsssssbb.....','...sfbsbfss.....','....ssssss......','..ggrrrrrgg.....','.ggggrrygggg....','.sgggyyggggs....','..sgggggggs.....','...ggyyyyg......','....bb..bb......','...bbb..bbb.....','...yyy..yyy.....','................'],
@@ -335,21 +336,56 @@ function drawWeapon(c,kind,level,x,y,size){
 }
 function weaponIcon(kind,level){const icon=document.createElement('canvas');icon.width=icon.height=52;icon.style.cssText='position:static;width:42px;height:42px;min-height:0';drawWeapon(icon.getContext('2d'),kind,level,0,0,52);return icon;}
 const saveKey='pixel-luma-campanha-v1';
-let checkpoint;
-try{checkpoint=JSON.parse(localStorage.getItem(saveKey));}catch{}
-function save(){
-  checkpoint={level:state.level,floor:state.floor,bag:[...state.bag],gems:[...state.gems],potions:state.potions,scrolls:state.scrolls};
-  try{localStorage.setItem(saveKey,JSON.stringify(checkpoint));}catch{}
+let checkpoint, savedScene;
+try {
+  const stored = JSON.parse(localStorage.getItem(saveKey));
+  if (stored && [1,2].includes(stored.level) && Number.isInteger(stored.floor)
+      && stored.floor >= 1 && stored.floor <= lastStage && stored.bag?.length === 4 && stored.gems?.length === 4) {
+    const {scene, ...stageStart} = stored;
+    checkpoint = stageStart;
+    savedScene = scene;
+  }
+} catch {}
+
+function saveProgress() {
+  if (!checkpoint || !state || fight?.locked) return;
+  const {grid, hero, entities, word, icon, clue, health, bag, gems, potions, scrolls} = state;
+  const scene = {grid, hero, entities, word, icon, clue, health, bag, gems, potions, scrolls,
+    seen:[...state.seen], deck, victory:$('victory').open,
+    opponent:fight ? entities.indexOf(active) : -1, ready:fight?.ready || false};
+  try { localStorage.setItem(saveKey, JSON.stringify({...checkpoint, scene})); } catch {}
 }
-function startStage(data){
-  state={...data,bag:[...data.bag],gems:[...data.gems],health:16,path:[]};
-  newFloor();save();
+
+function resumeStage() {
+  if (!savedScene) { startStage(checkpoint); return; }
+  const {seen, victory, opponent, ready, deck:remaining, ...fields} = savedScene;
+  savedScene = null;
+  state = {...checkpoint, ...fields, seen:new Set(seen), path:[], mark:null};
+  deck = remaining;
+  revealNearby(); hud(); draw();
+  if (victory) { win(); return; }
+  if (opponent >= 0) {
+    const ent = state.entities[opponent];
+    encounter(ent, ent.type === 'relic' || ent.type === 'gem');
+    if (ready && fight && !fight.item) {
+      fight.ready = true; $('spell').hidden = true; renderAttacks();
+    }
+  } else status('Aventura retomada. Toque no piso para continuar.');
+}
+
+function startStage(data) {
+  const {level, floor, bag, gems, potions, scrolls} = data;
+  checkpoint = {level, floor, bag:[...bag], gems:[...gems], potions, scrolls};
+  state = {...checkpoint, bag:[...bag], gems:[...gems], health:16, path:[]};
+  savedScene = null;
+  newFloor(); saveProgress();
 }
 function hud(){
   $('floor').textContent=world().name+' · Fase '+stage()+'/22';
   $('health').textContent='♥ '+state.health+'/16';
   const foes=state.entities.filter(e=>e.type==='guardian');
   $('progress').textContent='Guardiões '+foes.filter(e=>e.done).length+'/'+foes.length;
+  $('guide').textContent = !state.bag.some(Boolean) ? 'Buscar arma' : complete() ? (isBoss() ? 'Ir ao chefe' : 'Ir à saída') : 'Ir ao guardião';
   $('heal').textContent='Poção ('+state.potions+')';$('heal').disabled=state.health>=16||state.potions<1;
   $('reveal').textContent='Mapa ('+state.scrolls+')';$('reveal').disabled=!state.scrolls||state.seen.size===cols*rows;
 }
@@ -362,7 +398,7 @@ function loot(ent){
   if(state.bag[k]){state.bag[k]=Math.min(10,state.bag[k]+state.gems[k]);state.gems[k]=0;}
   ent.done=true;effect('coin');
   status(state.bag[k]?gear[k].name+' no baú · nível '+state.bag[k]:'Fragmento de '+gear[k].element+' guardado no baú.');
-  hud();draw();
+  hud();draw();saveProgress();
 }
 function interact(){
   const ent=state.entities.find(e=>!e.done&&same(e,state.hero));
@@ -418,6 +454,7 @@ function beginTurn(){
     fight.answer=w[0][0];fight.prompt=w[1]+' '+w[0]+'. Digite a primeira letra para liberar o ataque.';
     life();
   }
+  fight.attempts=0;
   $('prompt').textContent=fight.prompt;$('entry').maxLength=item?20:2;
   if(!fight.ready)speak(fight.spoken||fight.prompt);
   renderAttacks();
@@ -426,10 +463,17 @@ $('spell').onsubmit=e=>{
   e.preventDefault();
   if(!fight||fight.locked||fight.ready)return;
   const v=$('entry').value.trim().normalize('NFC').toLocaleUpperCase('pt-BR');
-  if(v!==fight.answer){$('feedback').textContent='Observe a pista e tente de novo.';speak(fight.spoken||fight.prompt);$('entry').select();return;}
+  if (v !== fight.answer) {
+    fight.attempts++;
+    const hint = fight.item
+      ? (fight.attempts === 1 ? 'Começa com '+fight.answer[0]+' e tem '+fight.answer.length+' letras.' : 'Leia devagar: '+[...fight.answer].join(' · ')+'.')
+      : 'Veja o começo da palavra. Digite '+fight.answer+'.';
+    $('feedback').textContent = hint;
+    speak(hint); $('entry').select(); return;
+  }
   if(fight.item){const ent=active;leave();loot(ent);return;}
   fight.ready=true;$('spell').hidden=true;$('feedback').textContent='Letra certa! Agora escolha seu ataque.';
-  renderAttacks();
+  renderAttacks();saveProgress();
 };
 $('hear').onclick=()=>speak(fight.spoken||fight.prompt);
 function renderAttacks(){
@@ -439,7 +483,13 @@ function renderAttacks(){
     if(!lv)return;
     const b=document.createElement('button');b.className='item';b.append(weaponIcon(k,lv));
     const remaining=Math.max(0,fight.cool[k]-fight.turn);
-    b.append(gear[k].name+' '+lv+' · '+(remaining?'recarga '+remaining:gear[k].element));b.disabled=!!remaining;b.onclick=()=>attack(k);box.append(b);
+    const details=document.createElement('span');
+    const title=document.createElement('strong');
+    title.textContent=gear[k].name+' · Nv. '+lv;
+    const info=document.createElement('small');
+    info.textContent=remaining ? 'Disponível em '+remaining+(remaining===1?' turno':' turnos') : gear[k].element+' · '+(2+lv)+' de dano';
+    details.append(title,info);b.append(details);
+    b.disabled=remaining>0;b.onclick=()=>attack(k);box.append(b);
   });
 }
 function attack(k){
@@ -467,16 +517,16 @@ function attack(k){
     $('feedback').textContent=hit?'O guardião tirou '+hit+' de vida.':'O poder impediu o contra-ataque!';
     timer=setTimeout(()=>{
       if(!state.health){const saved=checkpoint;leave();startStage(saved);status('Luma trouxe você de volta ao início da fase.');return;}
-      fight.turn++;Object.assign(active,{round:fight.turn,cool:fight.cool,burn:fight.burn});fight.locked=false;beginTurn();
+      fight.turn++;Object.assign(active,{round:fight.turn,cool:fight.cool,burn:fight.burn});fight.locked=false;beginTurn();saveProgress();
     },650);
   },700);
 }
-function leave(){clearTimeout(timer);close($('combat'));fight=null;active=null;hud();draw();}
+function leave(){clearTimeout(timer);close($('combat'));fight=null;active=null;hud();draw();saveProgress();}
 $('escape').onclick=()=>{if(!fight?.locked)leave();};
 function win(){
   $('victory-title').textContent=state.floor===lastStage?'O livro voltou a brilhar!':stage()===22?'Mundo restaurado!':isBoss()?'O selo se abriu!':'Fase concluída!';
   $('victory-word').textContent=stage()===22?world().ending:isBoss()?'A primeira metade da página voltou ao livro. '+world().story:'Luma marcou o caminho para a próxima fase.';
-  $('next').textContent=state.floor===lastStage?'Voltar ao início':'Próxima fase';show($('victory'));effect('book');speak($('victory-word').textContent);
+  $('next').textContent=state.floor===lastStage?'Voltar ao início':'Próxima fase';show($('victory'));saveProgress();effect('book');speak($('victory-word').textContent);
 }
 $('next').onclick=()=>{
   close($('victory'));
@@ -494,8 +544,8 @@ $('guide').onclick=()=>{
   const target=(!state.bag.some(Boolean)&&state.entities.find(e=>!e.done&&e.type==='relic'))||state.entities.find(e=>!e.done&&e.type==='guardian')||state.entities[0];
   state.mark=target;walk(pathTo(target));
 };
-$('heal').onclick=()=>{if(state.potions&&state.health<16){state.potions--;state.health=16;hud();tone([390,520]);}};
-$('reveal').onclick=()=>{if(!state.scrolls)return;state.scrolls--;for(let i=0;i<rows*cols;i++)state.seen.add(i);hud();draw();};
+$('heal').onclick=()=>{if(state.potions&&state.health<16){state.potions--;state.health=16;hud();saveProgress();tone([390,520]);}};
+$('reveal').onclick=()=>{if(!state.scrolls)return;state.scrolls--;for(let i=0;i<rows*cols;i++)state.seen.add(i);hud();draw();saveProgress();};
 $('zoom').onclick=()=>{zoomed=!zoomed;$('zoom').textContent=zoomed?'Zoom −':'Zoom +';draw();};
 $('audio').onclick=()=>{audio=!audio;$('audio').textContent=audio?'Som ligado':'Som desligado';if(!audio){window.speechSynthesis?.cancel();Object.values(sounds).forEach(s=>s.pause());}};
 let touch;
@@ -506,7 +556,10 @@ canvas.addEventListener('pointerup',e=>{
   const dx=e.clientX-touch.x,dy=e.clientY-touch.y;touch=null;
   if(Math.hypot(dx,dy)>24){const [sx,sy]=Math.abs(dx)>Math.abs(dy)?[Math.sign(dx),0]:[0,Math.sign(dy)];step({x:state.hero.x+sx,y:state.hero.y+sy});return;}
   const r=canvas.getBoundingClientRect();const x=Math.floor((e.clientX-r.left-ox)/tile),y=Math.floor((e.clientY-r.top-oy)/tile);
-  if(state.grid[y]?.[x]&&state.seen.has(id(x,y)))walk(pathTo({x,y},true));
+  if (!state.grid[y]?.[x] || !state.seen.has(id(x,y))) {
+    status('Toque em um piso iluminado ou deslize para dar um passo.');draw();return;
+  }
+  walk(pathTo({x,y},true));
 });
 const film=$('film');
 let filmReady;
@@ -552,9 +605,18 @@ document.querySelectorAll('[data-level]').forEach(b=>b.onclick=async()=>{
   $('begin').disabled=true;$('caption').textContent=subtitles[0][1];film.play().catch(()=>{$('play').textContent='Assistir';});
 });
 $('begin').onclick=()=>{if($('begin').disabled)return;film.pause();close($('opening'));deck=[];startStage({level:chosenLevel,floor:1,bag:[0,0,0,0],gems:[0,0,0,0],potions:1,scrolls:1});};
-function menu(){ $('resume').hidden=!state&&!checkpoint;show($('start')); }
+function menu(){
+  const progress=state || checkpoint;
+  $('resume').hidden=!progress;
+  if(progress){
+    const worldNumber=Math.floor((progress.floor-1)/stagesPerWorld);
+    const phase=(progress.floor-1)%stagesPerWorld+1;
+    $('resume').textContent='Continuar · '+worlds[worldNumber].name+' · Fase '+phase;
+  }
+  show($('start'));
+}
 $('menu').onclick=menu;
-$('resume').onclick=()=>{close($('start'));if(!state&&checkpoint)startStage(checkpoint);};
+$('resume').onclick=()=>{close($('start'));if(!state&&checkpoint)resumeStage();};
 document.querySelectorAll('dialog').forEach(d=>d.oncancel=e=>{e.preventDefault();if(d===$('chest'))close(d);if(d===$('start')&&state)close(d);if(d===$('combat')&&!fight?.locked)leave();});
 new ResizeObserver(draw).observe(canvas);
 menu();
