@@ -46,3 +46,17 @@ O jogador recolhe a primeira arma perto da entrada. Fragmentos da cor correspond
 | Escudo | Terra | Absorve o contra-ataque | 2 |
 
 [Assistir à abertura](assets/prologo.mp4) · [Créditos](assets/CREDITOS.md)
+
+## Ritmo de exploração e combate
+
+O Pixel Dungeon de Watabou usa movimento em grade e turnos compartilhados entre herói e criaturas. Esperar a aproximação de um inimigo permite escolher onde começa o confronto. Na versão anterior de Masmorra das Letras, o guardião ficava parado e o guia levava o herói até a casa ocupada. [Original de Watabou](https://watabou.itch.io/pixel-dungeon) · [Turnos no original](https://pixeldungeon.fandom.com/wiki/Turn)
+
+Na campanha de Luma, cada passo ou espera dá aos guardiões visíveis a oportunidade de se aproximar uma casa. Eles respeitam paredes e casas ocupadas. Uma rota automática é interrompida ao chegar ao alcance de um guardião. Com uma casa livre entre os dois, esperar o avanço prepara um primeiro golpe com dois pontos extras de dano.
+
+O encontro mostra o próximo movimento do adversário. Aparar um golpe carregado consome o turno, bloqueia o dano e prepara a resposta. Durante a recuperação do inimigo, o jogador pode gastar seu poder elemental ou deixá-lo disponível para o turno seguinte. Os chefes atingem com mais força quando chegam à metade da vida. A escrita continua ligada ao ataque no modo Aprendiz e ao recolhimento no modo Explorador.
+
+## Acervo da biblioteca
+
+Quatro aparências acompanham os modos de letramento. A escolha muda o retrato e as cores do personagem. O baú reúne as ilustrações de equipamento, os níveis e o tempo de recarga. As conquistas registram o primeiro acerto de escrita, a vitória sobre um chefe, a primeira arma suprema e o fim da campanha. O navegador guarda a coleção entre aventuras.
+
+![Retratos, equipamentos e conquistas da biblioteca](assets/acervo.webp)

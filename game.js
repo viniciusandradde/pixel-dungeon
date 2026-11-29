@@ -15,6 +15,10 @@ const directions = [[0,-1],[-1,0],[0,1],[1,0]];
 const cols = 19, rows = 13;
 const canvas = $('map'), ctx = canvas.getContext('2d'), main = document.querySelector('main');
 let state,active,audio=true,audioContext,routeTimer,deck=[],tile,ox,oy,zoomed=false;
+let motion = null, animationFrame = 0;
+const stepMillis = 165;
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const distance = (a,b) => Math.abs(a.x-b.x)+Math.abs(a.y-b.y);
 const owl=new Image();owl.src='assets/luma.png';owl.onload=()=>draw();
 const sounds={book:new Audio('assets/livro.ogg'),coin:new Audio('assets/moedas.ogg'),spell:new Audio('assets/runa.mp3')};
 function effect(name) {
@@ -68,6 +72,7 @@ function show(dialog) {
 }
 function close(dialog) { main.inert = false; dialog.close(); }
 function newFloor() {
+  motion = null;
 
   stopRoute();
   if (!deck.length) {
@@ -95,7 +100,18 @@ function newFloor() {
     for (let j=y;j<y+h;j++) for (let i=x;i<x+w;i++) state.grid[j][i] = Math.random()<.15 ? 2 : 1;
     return {x:x+Math.floor(w/2),y:y+Math.floor(h/2)};
   });
-  for (const [from,to] of [[0,1],[1,2],[0,3],[3,4],[4,5],[2,5],[1,4]]) {
+  // Connect all six rooms and retain one alternate route around the floor.
+  const edges = shuffle([[0,1],[1,2],[0,3],[3,4],[4,5],[2,5],[1,4]]);
+  const groups = centers.map((_,i)=>i);
+  let spare = 1;
+  for (const [from,to] of edges) {
+    const group = groups[from], nextGroup = groups[to];
+    if (group === nextGroup) {
+      if (!spare) continue;
+      spare--;
+    } else {
+      groups.forEach((value,i)=>{ if(value===nextGroup)groups[i]=group; });
+    }
     let {x,y} = centers[from];
     const target = centers[to];
     const axes = Math.random()<.5 ? ['x','y'] : ['y','x'];
@@ -112,7 +128,8 @@ function newFloor() {
   const kind=(state.floor-1)%gear.length;
   const encounters=1+(stage()%3===0?1:0);
   state.entities=[{...centers[5],type:'stairs'}, {x:3,y:2,type:'owl'},
-    {x:2,y:3,type:'relic',kind}, {x:4,y:2,type:'guardian',maxHP:4+Math.floor(stage()/6)}];
+    {x:2,y:3,type:'relic',kind}, {type:'guardian',maxHP:5+Math.floor(stage()/4)+Math.min(8,worldIndex())}];
+  if(state.floor===1) Object.assign(state.entities[3],{x:5,y:3});
   if(encounters===2) state.entities.push({type:'guardian',maxHP:6});
   state.entities.push({type:'gem',kind},{type:'gem',kind},{type:'relic',kind:(kind+1)%4},{type:'potion'},{type:'scroll'});
   for(const ent of state.entities.filter(e=>e.x===undefined)){
@@ -148,7 +165,7 @@ function revealNearby() {
     }
   }
 }
-function pathTo(target, knownOnly = false) {
+function pathTo(target, knownOnly = false, occupied = null) {
   const queue = [state.hero], previous = new Map([[id(state.hero.x,state.hero.y),null]]);
   for (let i=0;i<queue.length;i++) {
     const point = queue[i];
@@ -161,7 +178,7 @@ function pathTo(target, knownOnly = false) {
     for (const [dx,dy] of directions) {
       const x = point.x+dx, y = point.y+dy;
       const key = id(x,y);
-      if (!state.grid[y]?.[x] || previous.has(key) || (knownOnly && !state.seen.has(key))) continue;
+      if (occupied?.has(key) || !state.grid[y]?.[x] || previous.has(key) || (knownOnly && !state.seen.has(key))) continue;
       previous.set(key,point);
       queue.push({x,y});
     }
@@ -178,18 +195,91 @@ function walk(path) {
     const next = state.path.shift();
     if (next) {
       step(next);
-      if (state.path.length) routeTimer = setTimeout(tick, 125);
+      if (state.path.length) routeTimer = setTimeout(tick, stepMillis);
     } else { interact();saveProgress(); }
   }
   tick();
 }
+function guardians() {
+  return state.entities.filter(ent => ent.type==='guardian' && !ent.done);
+}
+
+function enemyTurn(waiting, tracks) {
+  if (!state.bag.some(Boolean)) return;
+  for (const foe of guardians()) {
+    if (!state.visible.has(id(foe.x,foe.y))) continue;
+    const initialDistance=distance(foe,state.hero);
+    if (initialDistance>1) {
+      const occupied = new Set(state.entities.filter(e=>!e.done && e!==foe).map(e=>id(e.x,e.y)));
+      const path = pathTo(foe,false,occupied);
+      const next = path?.at(-2);
+      if (next) {
+        tracks.set(foe,{x:foe.x,y:foe.y});
+        Object.assign(foe,next);
+      }
+    }
+    if (distance(foe,state.hero)===1) {
+      stopRoute(); state.mark=foe;
+      if (waiting) {
+        encounter(foe);
+        if (fight && initialDistance>1) {
+          fight.primed=true;
+          foe.primed=true;
+          renderAttacks();
+          $('feedback').textContent='Você esperou em posição. Seu próximo golpe tem +2 de dano.';
+        }
+        return;
+      }
+      status(world().foe+' ao lado! Toque nele para lutar ou deslize para recuar.');
+    }
+  }
+}
+
+function animateStep(heroFrom, tracks) {
+  cancelAnimationFrame(animationFrame);
+  motion=null;
+  if(reducedMotion.matches || main.inert){draw();return;}
+  motion={heroFrom,tracks,start:performance.now()};
+  function frame(now){
+    if (!motion) return;
+    if(now-motion.start>=stepMillis)motion=null;
+    draw();
+    if(motion)animationFrame=requestAnimationFrame(frame);
+  }
+  animationFrame=requestAnimationFrame(frame);
+}
+
 function step(point) {
-  if (main.inert || !state.grid[point.y]?.[point.x]) return;
-  state.hero = point;
+  if (main.inert || distance(state.hero,point)!==1 || !state.grid[point.y]?.[point.x]) return;
+  const foe=guardians().find(ent=>same(ent,point));
+  if(foe){stopRoute();encounter(foe);draw();saveProgress();return;}
+  const from=state.hero;
+  state.hero=point;
   revealNearby();
   interact();
-  draw();
+  const tracks=new Map();
+  if(!main.inert)enemyTurn(false,tracks);
+  hud();
+  animateStep(from,tracks);
   saveProgress();
+}
+
+$('waitTurn').onclick=()=>{
+  if(main.inert)return;
+  stopRoute();
+  status('Você aguardou um turno.');
+  const tracks=new Map();
+  enemyTurn(true,tracks);
+  hud();
+  animateStep(state.hero,tracks);
+  saveProgress();
+};
+
+function displayPosition(entity,from) {
+  if(!from || !motion)return entity;
+  const t=Math.min(1,Math.max(0,(performance.now()-motion.start)/stepMillis));
+  const blend=t*t*(3-2*t);
+  return {x:from.x+(entity.x-from.x)*blend,y:from.y+(entity.y-from.y)*blend};
 }
 const sprites = {
   hero: ['.....yyyy.......','....yggggy......','...gggggggg.....','..gggggggggg....','...bsssssbb.....','...sfbsbfss.....','....ssssss......','..ggrrrrrgg.....','.ggggrrygggg....','.sgggyyggggs....','..sgggggggs.....','...ggyyyyg......','....bb..bb......','...bbb..bbb.....','...yyy..yyy.....','................'],
@@ -199,15 +289,86 @@ const sprites = {
   scroll: ['........','.yyyyyy.','.yffffy.','..fyff..','..fyyf..','.yffffy.','.yyyyyy.','........']
 };
 const palette = {v:'#8e64b4',g:'#68d9b0',s:'#d5ab83',f:'#fff1dc',b:'#3a776d',r:'#a95b80',y:'#f6bb63'};
-function sprite(name,x,y) {
-  const size = sprites[name].length;
-  const unit = Math.max(1,Math.floor(tile/(size+1)));
-  const offset = Math.floor((tile-unit*size)/2);
-  sprites[name].forEach((row,sy)=>[...row].forEach((pixel,sx)=>{
-    if (!palette[pixel]) return;
-    ctx.fillStyle = palette[pixel];
-    ctx.fillRect(x+offset+sx*unit,y+offset+sy*unit,unit,unit);
+// Original map sprites. Each letter selects one of four shades of the world's creature.
+const creatures = [
+  ['.....h......','....hh..hh..','...hgg.hh...','....gggg....','...dddddd...','..dggggggd..','..dgfgfggh..','...gggggg...','....gddg....','...dd..dd...'],
+  ['....hhhh....','...hggggh...','..hgdhhdgh..','..hgdhgdgh..','..hggddggh..','...hggggh.ff','...dddddg.gf','.gggggggggg.','gggggggggg..','.ddddddddd..'],
+  ['.....hh.....','...hghhgh...','....dffd....','..dggddggd..','.ggghddhggg.','d.gghddhgg.d','..gghddhgg..','.d.gghhgg.d.','d...dddd...d','...d....d...'],
+  ['....dddd....','...dggggd...','..dgffffgd..','..dgfdhfgd..','...dfhhfd...','..dgffffgd..','.dggffffggd.','d..gffffg..d','...ggffgg...','..hh....hh..'],
+  ['.....hh.....','..d.hggg.d..','.d.dggggd.d.','d..ggddgg..d','..ddgffgdd..','.d.gggggg.d.','d..hggggh..d','..d.hhhh.d..','.d........d.','d..........d'],
+  ['.......hhh..','......hgggh.','.....hggfgh.','.....hgggghh','..g.hgggg...','.gghggggh...','g..ggggh....','g...gddg....','.ggdd..dd...','............'],
+  ['.h..........','.gh....hhh..','.ggh..hgfgh.','..gghhgggghh','...ggggggh..','..hgggggh...','.hhggggd....','....gdd.....','...hd.hd....','............'],
+  ['..h.....h...','..gh...gh...','...ghhgh....','...gffgg....','..hgddggh...','...ggggg....','..ggghggg...','.gh..dd.hg..','h...d..d..h.','...h....h...'],
+  ['....hhhh....','...hggggh...','..hggggggh..','..hgfgfggh..','...hggggh...','..gggggggg..','.gg.gg.gg.g.','g.g.g..g.g.g','.gg.g..g.gg.','....g..g....'],
+  ['...dd..dd...','...gh..hg...','...gh..hg...','....gggg....','...gfgfgg...','...ggghgg...','....gggg..h.','...ggggggh..','..gggddgg...','..dd...dd...'],
+  ['.....h......','....hgh.....','...hgggh....','..hgggggh...','.hggffgggh..','..ggddggg...','...ggggg....','..ggddggg...','.ggd..dggg..','hd.....d..h.']
+];
+const creatureColors = ['#79c767','#dbad8b','#deb45e','#9ddded','#ba85e8','#eb8258','#ddd6bb','#df9956','#70c4bb','#bab0e9','#a58bd0'];
+function paintSprite(context, matrix, colors, x, y, side) {
+  const unit=Math.max(1,Math.floor(side/(Math.max(matrix.length,matrix[0].length)+1)));
+  const left=Math.round(x+(side-unit*matrix[0].length)/2);
+  const top=Math.round(y+(side-unit*matrix.length)/2);
+  matrix.forEach((row,sy)=>[...row].forEach((pixel,sx)=>{
+    if(!colors[pixel])return;
+    context.fillStyle=colors[pixel];
+    context.fillRect(left+sx*unit,top+sy*unit,unit,unit);
   }));
+}
+const looks=[
+  {name:'Mensageira',cloak:'#68d9b0',trim:'#3a776d',face:'#d5ab83'},
+  {name:'Copista',cloak:'#84aafb',trim:'#354d88',face:'#a77959'},
+  {name:'Alquimista',cloak:'#e7ba70',trim:'#866a37',face:'#d3b49e'},
+  {name:'Arquivista',cloak:'#c08edc',trim:'#704988',face:'#986548'}
+];
+const feats=[
+  ['Primeira página','Acerte um desafio de escrita.'],
+  ['Selo aberto','Vença um chefe de capítulo.'],
+  ['Forma suprema','Eleve uma arma ao nível 10.'],
+  ['Nome de Lume','Restaure o último mundo.']
+];
+let appearance=0, earned=new Set();
+try{
+  const data=JSON.parse(localStorage.getItem('luma-acervo')||'{}');
+  if(Number.isInteger(data.look)&&looks[data.look])appearance=data.look;
+  if(Array.isArray(data.earned))earned=new Set(data.earned);
+}catch{}
+function storeCollection(){
+  try{localStorage.setItem('luma-acervo',JSON.stringify({look:appearance,earned:[...earned]}));}catch{}
+}
+function unlockFeat(index){
+  if(!earned.has(index)){earned.add(index);storeCollection();}
+}
+function card(index){
+  const image=document.createElement('span');
+  image.className='art-card';image.setAttribute('aria-hidden','true');
+  image.style.backgroundPosition=(index%4*100/3)+'% '+Math.floor(index/4)*50+'%';
+  return image;
+}
+function heroColors(){
+  const look=looks[appearance];return {...palette,g:look.cloak,b:look.trim,s:look.face};
+}
+function showLooks(){
+  const portraits=$('looks');portraits.replaceChildren();
+  looks.forEach((look,i)=>{
+    const b=document.createElement('button');b.append(card(i),look.name);
+    b.setAttribute('aria-pressed',String(i===appearance));
+    b.onclick=()=>{appearance=i;storeCollection();showLooks();portraits.children[i].focus();draw();};
+    portraits.append(b);
+  });
+  document.querySelector('.brand').firstElementChild.replaceWith(card(appearance));
+}
+function showMedals(){
+  const list=$('medals');list.replaceChildren();
+  feats.forEach(([name,goal],i)=>{
+    const row=document.createElement('div');row.className='medal'+(earned.has(i)?'':' locked');
+    const details=document.createElement('div'), hint=document.createElement('small');
+    hint.textContent=earned.has(i)?'Conquistada':goal;
+    details.append(name,hint);row.append(card(8+i),details);list.append(row);
+  });
+}
+function sprite(name,x,y){paintSprite(ctx,sprites[name],name==='hero'?heroColors():palette,x,y,tile);}
+function paintCreature(context,x,y,side){
+  paintSprite(context,creatures[worldIndex()],{d:'#23323a',g:creatureColors[worldIndex()],h:'#ffdf9c',f:'#fff7e1'},x,y,side);
 }
 function draw() {
   if (!state) return;
@@ -222,10 +383,11 @@ function draw() {
   ctx.fillStyle = '#14222a';
   ctx.fillRect(0,0,width,height);
   tile = Math.round(Math.max(50, Math.min(86, height/6)) * (zoomed ? 1.35 : 1));
+  const heroDisplay=displayPosition(state.hero,motion?.heroFrom);
   ox = Math.round((width-cols*tile)/2);
   oy = Math.round((height-rows*tile)/2);
-  if (height < rows*tile) oy = Math.round(Math.min(0,Math.max(height-rows*tile,height/2-(state.hero.y+.5)*tile)));
-  if (width < cols*tile) ox = Math.round(Math.min(0,Math.max(width-cols*tile,width/2-(state.hero.x+.5)*tile)));
+  if (height < rows*tile) oy = Math.round(Math.min(0,Math.max(height-rows*tile,height/2-(heroDisplay.y+.5)*tile)));
+  if (width < cols*tile) ox = Math.round(Math.min(0,Math.max(width-cols*tile,width/2-(heroDisplay.x+.5)*tile)));
   for (let y=0;y<rows;y++) for (let x=0;x<cols;x++) {
     const key = id(x,y);
     if (!state.seen.has(key)) continue;
@@ -267,7 +429,8 @@ function draw() {
   }
   for (const ent of state.entities) {
     if (ent.done || !state.seen.has(id(ent.x,ent.y))) continue;
-    const px = ox+ent.x*tile, py = oy+ent.y*tile;
+    const pos=displayPosition(ent,motion?.tracks.get(ent));
+    const px = ox+pos.x*tile, py = oy+pos.y*tile;
     if (ent.type==='owl') {
       if (owl.complete && owl.naturalWidth) ctx.drawImage(owl,px+tile*.16,py+tile*.14,tile*.68,tile*.68);
       else sprite('guardian',px,py);
@@ -290,7 +453,7 @@ function draw() {
       ctx.strokeRect(px+2,py+2,tile-4,tile-4);
     }
   }
-  const hx = ox+state.hero.x*tile, hy = oy+state.hero.y*tile;
+  const hx = ox+heroDisplay.x*tile, hy = oy+heroDisplay.y*tile;
   const glow = ctx.createRadialGradient(hx+tile/2,hy+tile/2,0,hx+tile/2,hy+tile/2,tile*1.45);
   glow.addColorStop(0,'#fdb86336');
   glow.addColorStop(1,'#fdb86300');
@@ -311,7 +474,13 @@ const art=worlds.map((_,i)=>{
   return img;
 });
 function drawToken(x,y,boss){
-  const size=boss ? .83 : .65;
+  if(!boss){
+    ctx.fillStyle='#16212488';
+    ctx.beginPath();ctx.ellipse(x+tile*.5,y+tile*.8,tile*.31,tile*.07,0,0,2*Math.PI);ctx.fill();
+    paintCreature(ctx,x,y,tile);
+    return;
+  }
+  const size=.83;
   ctx.save();
   ctx.translate(x+tile/2,y+tile/2);
   const r=tile*size/2;
@@ -384,6 +553,9 @@ function hud(){
   $('floor').textContent=world().name+' · Fase '+stage()+'/22';
   $('health').textContent='♥ '+state.health+'/16';
   const foes=state.entities.filter(e=>e.type==='guardian');
+  const canPrepare=state.bag.some(Boolean) && foes.some(e=>!e.done && distance(e,state.hero)===2 && state.visible.has(id(e.x,e.y)));
+  $('waitTurn').textContent=canPrepare?'Preparar golpe':'Esperar';
+  $('waitTurn').title='Gaste um turno. Se um guardião se aproximar até você, seu primeiro golpe ganha +2.';
   $('progress').textContent='Guardiões '+foes.filter(e=>e.done).length+'/'+foes.length;
   $('guide').textContent = !state.bag.some(Boolean) ? 'Buscar arma' : complete() ? (isBoss() ? 'Ir ao chefe' : 'Ir à saída') : 'Ir ao guardião';
   $('heal').textContent='Poção ('+state.potions+')';$('heal').disabled=state.health>=16||state.potions<1;
@@ -396,7 +568,7 @@ function loot(ent){
   else if(state.bag[k])state.gems[k]++;
   else state.bag[k]=1;
   if(state.bag[k]){state.bag[k]=Math.min(10,state.bag[k]+state.gems[k]);state.gems[k]=0;}
-  ent.done=true;effect('coin');
+  ent.done=true;if(state.bag[k]===10)unlockFeat(2);effect('coin');
   status(state.bag[k]?gear[k].name+' no baú · nível '+state.bag[k]:'Fragmento de '+gear[k].element+' guardado no baú.');
   hud();draw();saveProgress();
 }
@@ -421,7 +593,7 @@ function interact(){
 }
 function encounter(ent,item=false){
   active=ent;
-  fight={item,boss:ent.type==='stairs',turn:ent.round||1,hp:ent.hp??ent.maxHP??0,ready:false,locked:false,cool:ent.cool||[0,0,0,0],burn:ent.burn||0};
+  fight={item,boss:ent.type==='stairs',turn:ent.round||1,hp:ent.hp??ent.maxHP??0,ready:false,locked:false,cool:ent.cool||[0,0,0,0],burn:ent.burn||0,primed:!!ent.primed};
   if(!item && !state.bag.some(Boolean)){
     fight=null;active=null;stopRoute();status('Pegue primeiro a arma colorida ao lado da entrada. Toque em Guiar para encontrá-la.');return;
   }
@@ -429,17 +601,59 @@ function encounter(ent,item=false){
   $('encounter').textContent=item?'Guardar no baú':fight.boss?(stage()===11?'Eco de '+world().boss:world().boss):world().foe;
   $('feedback').textContent='';
   $('impact').textContent='';$('portrait').classList.remove('hit');$('combat').classList.remove('supreme');
-  show($('combat'));beginTurn();
+  $('combat').dataset.kind=item?'loot':fight.boss?'boss':'duel';
+  show($('combat'));beginTurn();drawDuel();
+}
+let duelFrame=0;
+function animateDuel(attacker){
+  cancelAnimationFrame(duelFrame);
+  if(fight?.item || fight?.boss || reducedMotion.matches)return;
+  const start=performance.now();
+  function frame(now){
+    if(!fight || !$('combat').open)return;
+    const t=Math.min(1,(now-start)/260);
+    const lunge=Math.sin(t*Math.PI)*17;
+    drawDuel(attacker==='hero'?lunge:0,attacker==='foe'?-lunge:0);
+    if(t<1)duelFrame=requestAnimationFrame(frame);
+  }
+  duelFrame=requestAnimationFrame(frame);
+}
+function drawDuel(heroOffset=0,foeOffset=0){
+  const arena=$('duel');
+  if(!fight || fight.item || fight.boss)return;
+  const c=arena.getContext('2d'), w=arena.width, h=arena.height;
+  c.clearRect(0,0,w,h);
+  const y=h*.75;
+  c.fillStyle=world().stone;c.fillRect(0,y,w,h-y);
+  c.fillStyle=world().light;c.fillRect(0,y,w,3);
+  for(const x of [w*.28,w*.71]){
+    c.fillStyle='#131a21a6';c.beginPath();c.ellipse(x,y+5,32,5,0,0,2*Math.PI);c.fill();
+  }
+  paintSprite(c,sprites.hero,heroColors(),w*.28-40+heroOffset,y-66,80);
+  paintCreature(c,w*.71-40+foeOffset,y-66,80);
 }
 function life(){
   $('heroHP').max=16;$('heroHP').value=state.health;$('heroLife').textContent=state.health+'/16';
   $('foeHP').max=active.maxHP||1;$('foeHP').value=fight.hp;$('enemyLife').textContent=fight.hp+'/'+active.maxHP;
+}
+function enemyIntent(){
+  const cycle=(fight.turn-1+worldIndex())%3;
+  const bossBonus=fight.boss?(fight.hp<=active.maxHP/2?2:1):0;
+  if(cycle===1)return {name:'Golpe carregado',damage:4+bossBonus};
+  if(cycle===2)return {name:'Recuperando o fôlego',damage:0};
+  return {name:'Golpe rápido',damage:2+bossBonus};
 }
 function beginTurn(){
   const item=fight.item;
   fight.ready=!item&&state.level===2;
   document.querySelector('.life').hidden=item;
   $('turn').textContent=item?'Escreva para recolher o tesouro.':'Turno '+fight.turn+' · Sua vez';
+  $('intent').hidden=item;
+  if(!item){
+    const intent=enemyIntent();
+    $('intent').textContent='Próxima ação · '+intent.name+' · '+intent.damage+' de dano';
+    $('intent').classList.toggle('heavy',intent.damage>=4);
+  }
   $('escape').disabled=false;
   $('spell').hidden=fight.ready;
   $('entry').value='';
@@ -471,6 +685,7 @@ $('spell').onsubmit=e=>{
     $('feedback').textContent = hint;
     speak(hint); $('entry').select(); return;
   }
+  unlockFeat(0);
   if(fight.item){const ent=active;leave();loot(ent);return;}
   fight.ready=true;$('spell').hidden=true;$('feedback').textContent='Letra certa! Agora escolha seu ataque.';
   renderAttacks();saveProgress();
@@ -478,7 +693,8 @@ $('spell').onsubmit=e=>{
 $('hear').onclick=()=>speak(fight.spoken||fight.prompt);
 function renderAttacks(){
   const box=$('attacks');box.replaceChildren();if(!fight.ready)return;
-  const basic=document.createElement('button');basic.textContent='Ataque simples · 2';basic.onclick=()=>attack(-1);box.append(basic);
+  const bonus=(fight.primed?2:0)+(fight.burn>0?1:0);
+  const basic=document.createElement('button');basic.textContent='Ataque simples · '+(2+bonus);basic.onclick=()=>attack(-1);box.append(basic);
   state.bag.forEach((lv,k)=>{
     if(!lv)return;
     const b=document.createElement('button');b.className='item';b.append(weaponIcon(k,lv));
@@ -487,43 +703,56 @@ function renderAttacks(){
     const title=document.createElement('strong');
     title.textContent=gear[k].name+' · Nv. '+lv;
     const info=document.createElement('small');
-    info.textContent=remaining ? 'Disponível em '+remaining+(remaining===1?' turno':' turnos') : gear[k].element+' · '+(2+lv)+' de dano';
+    info.textContent=remaining ? 'Disponível em '+remaining+(remaining===1?' turno':' turnos') : gear[k].element+' · '+(2+lv+bonus)+' de dano';
     details.append(title,info);b.append(details);
     b.disabled=remaining>0;b.onclick=()=>attack(k);box.append(b);
   });
+  const brace=document.createElement('button');
+  brace.textContent='Aparar · bloquear golpe forte';
+  brace.disabled=enemyIntent().damage<4;
+  brace.onclick=()=>attack(-2);
+  box.append(brace);
 }
 function attack(k){
   if(!fight?.ready||fight.locked||(k>=0&&(!state.bag[k]||fight.cool[k]>fight.turn)))return;
+  const intent=enemyIntent();
+  const parry=k===-2;
+  if(parry && intent.damage<4)return;
   fight.locked=true;
   $('escape').disabled=true;$('attacks').replaceChildren();
   const lv=state.bag[k]||0;
-  const damage=2+lv+(fight.burn>0?1:0);
+  const damage=(parry?0:2+lv+(fight.primed?2:0))+(fight.burn>0?1:0);
+  fight.primed=parry;
   fight.burn=Math.max(0,fight.burn-1);
   if(k>=0)fight.cool[k]=fight.turn+gear[k].cool+1;
   if(k===0)fight.burn=2;
   fight.hp=Math.max(0,fight.hp-damage);active.hp=fight.hp;life();
   $('turn').textContent='Turno '+fight.turn+' · Seu ataque';
-  $('feedback').textContent=(k<0?'Impacto!':gear[k].tip)+' Dano: '+damage+'.';
+  $('feedback').textContent=parry?'Você aparou! +2 de dano no próximo ataque.':(k<0?'Impacto!':gear[k].tip)+' Dano: '+damage+'.';
   $('portrait').dataset.element=String(k);
-  $('impact').textContent=k<0?'✦':gear[k].symbol;$('portrait').classList.remove('hit');void $('portrait').offsetWidth;$('portrait').classList.add('hit');
+  $('impact').textContent=parry?'🛡️':k<0?'✦':gear[k].symbol;$('portrait').classList.remove('hit');void $('portrait').offsetWidth;$('portrait').classList.add('hit');
+  if(!parry)animateDuel('hero');
   if(lv===10){$('combat').style.setProperty('--magic',gear[k].color);$('combat').classList.add('supreme');}
   effect('spell');
   timer=setTimeout(()=>{
     $('combat').classList.remove('supreme');
     if(!fight.hp){const boss=fight.boss;active.done=true;leave();if(boss)win();else status('Guardião libertado! Continue explorando.');return;}
-    const hit=k===1||k===3?0:k===2?1:fight.boss?3:2;
+    const hit=parry||k===1||k===3?0:k===2?Math.min(1,intent.damage):intent.damage;
     $('turn').textContent='Turno '+fight.turn+' · Vez do oponente';
+    if(hit>0)animateDuel('foe');
     state.health=Math.max(0,state.health-hit);life();hud();
-    $('feedback').textContent=hit?'O guardião tirou '+hit+' de vida.':'O poder impediu o contra-ataque!';
+    $('feedback').textContent=hit?'O guardião tirou '+hit+' de vida.':intent.damage===0?'O guardião recuperou o fôlego.':parry?'Defesa certeira! Seu próximo golpe está preparado.':'O poder impediu o contra-ataque!';
     timer=setTimeout(()=>{
       if(!state.health){const saved=checkpoint;leave();startStage(saved);status('Luma trouxe você de volta ao início da fase.');return;}
-      fight.turn++;Object.assign(active,{round:fight.turn,cool:fight.cool,burn:fight.burn});fight.locked=false;beginTurn();saveProgress();
-    },650);
-  },700);
+      fight.turn++;Object.assign(active,{round:fight.turn,cool:fight.cool,burn:fight.burn,primed:fight.primed});fight.locked=false;beginTurn();saveProgress();
+    },380);
+  },410);
 }
-function leave(){clearTimeout(timer);close($('combat'));fight=null;active=null;hud();draw();saveProgress();}
+function leave(){cancelAnimationFrame(duelFrame);clearTimeout(timer);close($('combat'));fight=null;active=null;hud();draw();saveProgress();}
 $('escape').onclick=()=>{if(!fight?.locked)leave();};
 function win(){
+  if(isBoss())unlockFeat(1);
+  if(state.floor===lastStage)unlockFeat(3);
   $('victory-title').textContent=state.floor===lastStage?'O livro voltou a brilhar!':stage()===22?'Mundo restaurado!':isBoss()?'O selo se abriu!':'Fase concluída!';
   $('victory-word').textContent=stage()===22?world().ending:isBoss()?'A primeira metade da página voltou ao livro. '+world().story:'Luma marcou o caminho para a próxima fase.';
   $('next').textContent=state.floor===lastStage?'Voltar ao início':'Próxima fase';show($('victory'));saveProgress();effect('book');speak($('victory-word').textContent);
@@ -536,13 +765,23 @@ $('next').onclick=()=>{
 $('bag').onclick=()=>{
   $('lootList').replaceChildren();
   $('bagInfo').textContent=state.bag.some(Boolean)?'Fragmentos da mesma cor evoluem a arma até o nível 10.':'Baú vazio. Procure um objeto colorido no chão.';
-  gear.forEach((g,i)=>{if(!state.bag[i]&&!state.gems[i])return;const row=document.createElement('div');row.className='item';row.append(weaponIcon(i,state.bag[i]),g.name+' · '+g.element+' · '+(state.bag[i]?'Nível '+state.bag[i]:'Fragmentos '+state.gems[i])+(state.bag[i]===10?' · Suprema':''));$('lootList').append(row);});
+  gear.forEach((g,i)=>{
+    if(!state.bag[i]&&!state.gems[i])return;
+    const row=document.createElement('div'), details=document.createElement('div'), caption=document.createElement('small');
+    row.className='relic-card';
+    caption.textContent=state.bag[i]?'Nível '+state.bag[i]+' · '+g.element+' · '+g.cool+' turnos de recarga':'Fragmentos guardados: '+state.gems[i];
+    details.append(g.name+(state.bag[i]===10?' suprema':''),caption);
+    row.append(card(4+i),details);$('lootList').append(row);
+  });
+  showMedals();
   show($('chest'));
 };
 $('closeBag').onclick=()=>close($('chest'));
 $('guide').onclick=()=>{
   const target=(!state.bag.some(Boolean)&&state.entities.find(e=>!e.done&&e.type==='relic'))||state.entities.find(e=>!e.done&&e.type==='guardian')||state.entities[0];
-  state.mark=target;walk(pathTo(target));
+  state.mark=target;
+  if(target.type==='guardian' && distance(target,state.hero)<=1){encounter(target);saveProgress();return;}
+  walk(pathTo(target));
 };
 $('heal').onclick=()=>{if(state.potions&&state.health<16){state.potions--;state.health=16;hud();saveProgress();tone([390,520]);}};
 $('reveal').onclick=()=>{if(!state.scrolls)return;state.scrolls--;for(let i=0;i<rows*cols;i++)state.seen.add(i);hud();draw();saveProgress();};
@@ -558,6 +797,10 @@ canvas.addEventListener('pointerup',e=>{
   const r=canvas.getBoundingClientRect();const x=Math.floor((e.clientX-r.left-ox)/tile),y=Math.floor((e.clientY-r.top-oy)/tile);
   if (!state.grid[y]?.[x] || !state.seen.has(id(x,y))) {
     status('Toque em um piso iluminado ou deslize para dar um passo.');draw();return;
+  }
+  const foe=guardians().find(e=>same(e,{x,y}));
+  if(foe && distance(foe,state.hero)<=1){
+    encounter(foe);saveProgress();return;
   }
   walk(pathTo({x,y},true));
 });
@@ -618,5 +861,6 @@ function menu(){
 $('menu').onclick=menu;
 $('resume').onclick=()=>{close($('start'));if(!state&&checkpoint)resumeStage();};
 document.querySelectorAll('dialog').forEach(d=>d.oncancel=e=>{e.preventDefault();if(d===$('chest'))close(d);if(d===$('start')&&state)close(d);if(d===$('combat')&&!fight?.locked)leave();});
+showLooks();
 new ResizeObserver(draw).observe(canvas);
 menu();
