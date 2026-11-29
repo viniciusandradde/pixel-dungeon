@@ -1,0 +1,694 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Masmorra das Letras</title>
+<style>
+:root{color-scheme:dark;--ink:#f4e9d4;--muted:#b4aa9e;--gold:#ffc36d;--border:#463a34;--panel:#201c22;background:#120f16;color:var(--ink);font:16px system-ui,sans-serif}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at top,#2e2028,transparent 70%);min-height:100dvh}button{font:inherit;cursor:pointer;color:inherit;background:#2c2630;border:1px solid #5d4e54;border-radius:8px;min-height:44px;padding:.55rem .8rem}button:hover:not(:disabled){background:#413540}button:focus-visible{outline:3px solid var(--gold);outline-offset:3px}button:disabled{opacity:.48;cursor:default}
+.shell{max-width:1080px;margin:auto;padding:20px;display:grid;gap:14px}header,.objective,.controls{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}h1,h2{font-family:Georgia,serif;margin:0;color:var(--gold)}h1{font-size:clamp(1.5rem,5vw,2.25rem)}.toolbar,.stats,.actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.stats{font-size:.9rem;color:var(--muted)}.stats strong{color:var(--ink)}.panel{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:12px 16px}.objective{justify-content:flex-start}.objective button{margin-left:auto}.objective-icon{font-size:1.8rem}.slots{display:flex;gap:5px;flex-wrap:wrap}.slot{display:grid;place-items:center;width:2rem;height:2.3rem;background:#362b30;border:1px solid #765743;border-radius:5px;font-size:1.25rem;font-weight:800}.slot.missing{border-style:dashed;color:#d9a971}.slot.active{background:#624323;outline:2px solid var(--gold)}.board{position:relative;border:1px solid #5b4843;border-radius:12px;overflow:hidden;background:#100e15}canvas{display:block;width:100%;height:clamp(270px,52dvh,520px);image-rendering:pixelated;touch-action:none}.status{margin:0;min-height:1.5em;color:#e9c28e}.controls{justify-content:space-between}.dpad{display:grid;grid-template-columns:repeat(3,44px);gap:4px}.dpad button{padding:0;touch-action:none;color:var(--gold)}.dpad button:first-child{grid-column:2}.dpad button:nth-child(2){grid-column:1}.primary{background:#eab068;color:#211514;border-color:#ffcf96;font-weight:800}.primary:hover:not(:disabled){background:#ffca83}.small{color:var(--muted);font-size:.88rem;margin:0}dialog{color:var(--ink);background:linear-gradient(160deg,#30252e,#1b171e);border:1px solid #806044;border-radius:16px;padding:clamp(16px,5vw,32px);width:min(92vw,460px);max-height:90dvh;overflow:auto;box-shadow:0 18px 80px #000b}dialog::backdrop{background:#100c16cd;backdrop-filter:blur(3px)}dialog p{line-height:1.45}.levels{display:grid;gap:8px}.levels button{text-align:left}.levels small{display:block;margin-top:3px;color:#d1bfb0}.challenge-head{display:flex;justify-content:space-between;align-items:center;gap:8px}.word-card{margin:14px 0;background:#18141c;border-radius:10px;padding:12px;text-align:center}.word-card .slots{justify-content:center}.word-icon{font-size:3rem}.options{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.options button{font-size:2rem;font-weight:800}.feedback{min-height:2.8em;color:var(--gold);margin-bottom:0}[hidden]{display:none!important}
+@media(max-width:540px){.shell{padding:10px;gap:8px}.panel{padding:8px}.actions{flex:1}.actions button{flex:1;font-size:.85rem}.objective{gap:6px}.objective button{padding:.45rem}.slot{width:1.55rem}.controls{gap:8px}.toolbar{gap:4px}}
+
+:root{--ink:#fff1d5;--panel:#182d31;--border:#52605a;--gold:#ffd084;background:#101d25}
+body{background:radial-gradient(ellipse at top,#30454a,#101d25 80%)}
+.shell{max-width:none;width:100%;min-height:100dvh;padding:clamp(7px,1.4vw,18px);gap:7px;grid-template-rows:auto auto auto minmax(300px,1fr) auto auto auto}
+.board{min-height:300px;background:#14222b;border-color:#6d7b71}
+canvas{position:absolute;inset:0;height:100%}
+.controls{position:sticky;bottom:0;z-index:2;background:#192c30f5;border-color:#62716a;box-shadow:0 -4px 20px #10191c66}
+.dpad{grid-template-columns:repeat(3,clamp(46px,6vw,64px));gap:4px}
+.dpad button{height:clamp(44px,6vh,55px);font-size:1.4rem;background:#344a4a;border-color:#72827a;box-shadow:inset 0 -3px #213337}
+.actions button,.toolbar button{font-weight:650}
+dialog{background:#192c30;border-color:#958468}dialog::backdrop{background:#0a1721d9}
+#start{width:min(94vw,620px);padding:0;background:#192b30}
+.cover{display:block;width:100%;height:clamp(105px,22vh,218px);object-fit:cover;image-rendering:pixelated}
+.book{padding:clamp(16px,3vw,28px)}#start-title{font-size:clamp(1.85rem,5vw,2.9rem);line-height:1.06}
+.levels button{background:#263e40;border-color:#576761}.levels button:hover{background:#355353}
+.levels small{color:#cedbd0}.levels strong{color:#ffe3af}
+.story-cast{display:flex;align-items:center;gap:12px}.story-cast img{width:64px}
+#credits{color:#d5c4a6;font-size:.8rem}
+#boss .options button{font-size:clamp(1rem,4vw,1.6rem)}
+@media(max-width:540px){.shell{grid-template-rows:auto auto auto minmax(320px,1fr) auto auto auto}.stats{gap:6px}.controls{padding:6px}.actions{display:grid;grid-template-columns:1fr 1fr;gap:4px}.actions button{padding:.3em}.toolbar button{font-size:.82rem}.shell header h1{font-size:1.25rem}}
+@media(max-height:520px) and (orientation:landscape){.shell{grid-template-columns:1fr 170px;grid-template-rows:auto auto 1fr auto;min-height:100dvh}.shell header,.objective,.stats,.board,.status{grid-column:1}.board{min-height:240px}.controls{grid-column:2;grid-row:1 / span 5;position:static;align-content:center}.shell>.small{display:none}}
+</style>
+</head>
+<body>
+<main class="shell" inert>
+<header><h1>Masmorra das Letras</h1><div class="toolbar"><button id="audio" aria-pressed="true">Som ligado</button><button id="zoom" aria-label="Aumentar o zoom do mapa" aria-pressed="false">Zoom +</button><button id="menu">Menu</button></div></header>
+<section class="panel objective" aria-label="Palavra do andar"><span id="icon" class="objective-icon" aria-hidden="true"></span><div id="slots" class="slots"></div><button id="listen">🔊 Ouvir palavra</button></section>
+<div class="stats"><strong id="floor"></strong><span id="level"></span><span id="health"></span><span id="coins"></span><span id="progress"></span></div>
+<div class="board"><canvas id="map" aria-label="Mapa da masmorra. Use as setas ou o botão Guiar para explorar."></canvas></div>
+<p id="status" class="status" role="status"></p>
+<section class="panel controls" aria-label="Controles">
+<div class="dpad" role="group" aria-label="Direcional"><button data-dir="0" aria-label="Norte">▲</button><button data-dir="1" aria-label="Oeste">◀</button><button data-dir="2" aria-label="Sul">▼</button><button data-dir="3" aria-label="Leste">▶</button></div>
+<div class="actions"><button id="guide" class="primary">🧭 Guiar</button><button id="hint">🔍 Rastrear</button><button id="heal"></button><button id="reveal"></button></div>
+</section>
+<p class="small">Toque no piso para caminhar ou use as setas e WASD.</p>
+</main>
+
+<dialog id="start" aria-labelledby="start-title">
+<img class="cover" src="assets/vale.png" alt="Uma trilha atravessa o bosque até a torre iluminada pela lua."><div class="book"><h2 id="start-title">Masmorra das Letras</h2>
+<p>Escolha sua aventura para ajudar Luma a recuperar o livro do vale.</p>
+<div class="levels">
+<button data-level="1"><strong>Runa inicial · 4 anos</strong><small>Descubra a primeira letra.</small></button>
+<button data-level="2"><strong>Runa oculta · 5 anos</strong><small>Encontre duas letras que faltam.</small></button>
+<button data-level="3"><strong>Palavra inteira · 6 anos</strong><small>Descubra todas as letras.</small></button>
+<button id="resume" hidden>Continuar aventura</button>
+</div><p><a id="credits" href="assets/CREDITOS.md" target="_blank" rel="noopener">Créditos de imagem e som</a></p></div>
+</dialog>
+<dialog id="story" aria-labelledby="story-title"><div class="story-cast"><img src="assets/luma.png" alt="Luma, a coruja"><h2 id="story-title">O livro sem letras</h2></div><p id="story-text">Na noite da lua dourada, o Dragão da Névoa soprou as letras para fora do livro de Luma. A coruja guardou a última página. “Venha comigo! Há palavras escondidas em três andares. Quando chegarmos à torre, vamos ler para o dragão e acordar o vale.”</p><button id="tell">Ouvir a história</button> <button id="begin" class="primary">Entrar na masmorra</button></dialog>
+<dialog id="boss" aria-labelledby="boss-title"><h2 id="boss-title">Dragão da Névoa</h2><p id="boss-line"></p><p id="boss-prompt"></p><button id="boss-listen">🔊 Ouvir o desafio</button><div id="boss-options" class="options" style="margin-top:12px"></div><p id="boss-feedback" class="feedback" role="status"></p><button id="boss-next" class="primary" hidden>Próxima runa</button></dialog>
+<dialog id="challenge" aria-labelledby="encounter">
+<div class="challenge-head"><h2 id="encounter"></h2><button id="listen-challenge">🔊 Ouvir</button></div>
+<p id="question"></p>
+<div class="word-card"><div id="challenge-icon" class="word-icon" aria-hidden="true"></div><div id="challenge-slots" class="slots"></div><p id="clue" class="small"></p></div>
+<div id="options" class="options"></div>
+<p id="feedback" class="feedback" role="status"></p>
+<button id="return" class="primary" hidden>Voltar ao mapa</button>
+</dialog>
+<dialog id="victory" aria-labelledby="victory-title"><h2 id="victory-title">Andar conquistado!</h2><p id="victory-word"></p><button id="next" class="primary">Descer ao próximo andar ↓</button></dialog>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const words = [
+  ['LOBO','🐺','Uiva para a lua.'], ['FOGO','🔥','Ilumina as tochas.'],
+  ['GATO','🐱','Mia e gosta de dormir.'], ['PATO','🦆','Nada e faz quá-quá.'],
+  ['BOLA','⚽','Rola pelo chão.'], ['CASA','🏠','É onde podemos morar.'],
+  ['SAPO','🐸','Salta perto da lagoa.'], ['LUA','🌙','Brilha no céu à noite.'],
+  ['SOL','☀️','Ilumina e aquece o dia.'], ['URSO','🐻','É grande e tem muito pelo.'],
+  ['DADO','🎲','Tem seis lados e aparece em muitos jogos.'], ['VACA','🐄','Muge e vive na fazenda.'],
+  ['PEIXE','🐟','Respira e nada debaixo da água.'], ['TREM','🚂','Anda sobre trilhos.'],
+  ['PIPA','🪁','Voa presa a uma linha.'], ['LEÃO','🦁','Tem juba e ruge.'],
+  ['MAPA','🗺️','Ajuda a encontrar o caminho.'], ['OURO','🪙','Metal amarelo que brilha.']
+];
+const levels = ['Runa inicial', 'Runa oculta', 'Palavra inteira'];
+const directions = [[0,-1],[-1,0],[0,1],[1,0]];
+const keys = {arrowup:0,w:0,arrowleft:1,a:1,arrowdown:2,s:2,arrowright:3,d:3};
+const cols = 19, rows = 13;
+const canvas = $('map'), ctx = canvas.getContext('2d'), main = document.querySelector('main');
+let state, active, audio = true, audioContext, routeTimer, holdTimer, heldSource, deck = [];
+let tile, ox, oy, zoomed = false, bossRound = 0;
+const finalFloor = 3;
+const owl = new Image();
+owl.src = 'assets/luma.png';
+owl.onload = () => draw();
+const sounds = {book:new Audio('assets/livro.ogg'),coin:new Audio('assets/moedas.ogg')};
+function effect(name) {
+  if (!audio) return;
+  const sound = sounds[name];
+  sound.volume = .45;
+  sound.currentTime = 0;
+  sound.play().catch(()=>tone([392,523]));
+}
+const syllables = {LOBO:'LO-BO',FOGO:'FO-GO',GATO:'GA-TO',PATO:'PA-TO',BOLA:'BO-LA',CASA:'CA-SA',SAPO:'SA-PO',LUA:'LU-A',SOL:'SOL',URSO:'UR-SO',DADO:'DA-DO',VACA:'VA-CA',PEIXE:'PEI-XE',TREM:'TREM',PIPA:'PI-PA','LEÃO':'LE-ÃO',MAPA:'MA-PA',OURO:'OU-RO'};
+function shuffle(items) {
+  const copy = [...items];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+function speak(message) {
+  if (!audio || !window.speechSynthesis) return;
+  speechSynthesis.cancel();
+  const utterance = new SpeechSynthesisUtterance(message);
+  utterance.lang = 'pt-BR';
+  utterance.rate = .85;
+  speechSynthesis.speak(utterance);
+}
+function tone(notes) {
+  if (!audio || !window.AudioContext) return;
+  try {
+    audioContext ??= new AudioContext();
+    audioContext.resume().catch(() => {});
+    notes.forEach((frequency, index) => {
+      const time = audioContext.currentTime + index * .09;
+      const oscillator = audioContext.createOscillator(), volume = audioContext.createGain();
+      oscillator.type = 'triangle';
+      oscillator.frequency.value = frequency;
+      volume.gain.setValueAtTime(.12, time);
+      volume.gain.exponentialRampToValueAtTime(.001, time + .17);
+      oscillator.connect(volume).connect(audioContext.destination);
+      oscillator.start(time);
+      oscillator.stop(time + .17);
+    });
+  } catch {}
+}
+function status(message) { $('status').textContent = message; }
+function stopHold() { clearInterval(holdTimer); heldSource = null; }
+function stopRoute() { clearTimeout(routeTimer); if (state) state.path = []; }
+function show(dialog) {
+  stopHold();
+  stopRoute();
+  main.inert = true;
+  dialog.showModal();
+}
+function close(dialog) { main.inert = false; dialog.close(); }
+function newFloor() {
+  stopHold();
+  stopRoute();
+  if (!deck.length) {
+    const previous = state.word;
+    deck = shuffle(words.filter(([word]) => state.level !== 2 || word.length >= 4));
+    if (deck[0][0] === previous) deck.push(deck.shift());
+  }
+  [state.word, state.icon, state.clue] = deck.shift();
+  const length = state.word.length;
+  const missing = state.level === 1 ? [0] : state.level === 2
+    ? shuffle(Array.from({length}, (_, i) => i)).slice(0, 2)
+    : Array.from({length}, (_, i) => i);
+  state.found = Array.from({length}, (_, i) => !missing.includes(i));
+  state.grid = Array.from({length:rows}, () => Array(cols).fill(0));
+  state.seen = new Set();
+  state.mark = null;
+  state.hero = {x:2,y:2};
+  const rooms = [
+    {x:1,y:1,w:5,h:4}, {x:8,y:1,w:4,h:4}, {x:14,y:2,w:4,h:4},
+    {x:1,y:7,w:5,h:5}, {x:8,y:7,w:4,h:4}, {x:14,y:8,w:4,h:4}
+  ];
+  const centers = rooms.map(({x,y,w,h}) => {
+    for (let j=y;j<y+h;j++) for (let i=x;i<x+w;i++) state.grid[j][i] = Math.random()<.15 ? 2 : 1;
+    return {x:x+Math.floor(w/2),y:y+Math.floor(h/2)};
+  });
+  for (const [from,to] of [[0,1],[1,2],[0,3],[3,4],[4,5],[2,5],[1,4]]) {
+    let {x,y} = centers[from];
+    const target = centers[to];
+    const axes = Math.random()<.5 ? ['x','y'] : ['y','x'];
+    for (const axis of axes) {
+      while ((axis === 'x' ? x : y) !== target[axis]) {
+        state.grid[y][x] ||= 1;
+        if (axis === 'x') x += Math.sign(target.x-x);
+        else y += Math.sign(target.y-y);
+      }
+    }
+  }
+  const spots = shuffle(rooms.slice(1).flatMap(({x,y,w,h}) =>
+    Array.from({length:w*h}, (_, i) => ({x:x+i%w,y:y+Math.floor(i/w)}))));
+  state.entities = [
+    {...centers[5],type:'stairs'},
+    ...missing.map((index,i) => ({index,type:(i+state.floor)%2 ? 'guardian' : 'chest'})),
+    {type:'potion'}, {type:'scroll'}
+  ];
+  for (const ent of state.entities.slice(1)) {
+    let spot = spots.pop();
+    if (same(spot, centers[5])) spot = spots.pop();
+    Object.assign(ent,spot);
+  }
+  state.entities.push({x:3,y:2,type:'owl'});
+  state.total = missing.length;
+  revealNearby();
+  hud();
+  status('Explore a masmorra ou toque em Guiar para encontrar uma letra.');
+  draw();
+}
+function same(a,b) { return a.x===b.x && a.y===b.y; }
+function id(x,y) { return y*cols+x; }
+function clearLine(x,y) {
+  let {x:cx,y:cy} = state.hero;
+  const dx = Math.abs(x-cx), dy = -Math.abs(y-cy);
+  const sx = Math.sign(x-cx), sy = Math.sign(y-cy);
+  let error = dx+dy;
+  while (cx!==x || cy!==y) {
+    const twice = 2*error;
+    if (twice>=dy) { error+=dy; cx+=sx; }
+    if (twice<=dx) { error+=dx; cy+=sy; }
+    if ((cx!==x || cy!==y) && !state.grid[cy][cx]) return false;
+  }
+  return true;
+}
+function revealNearby() {
+  state.visible = new Set();
+  for (let y=0;y<rows;y++) for (let x=0;x<cols;x++) {
+    if (Math.hypot(x-state.hero.x,y-state.hero.y)<=4 && clearLine(x,y)) {
+      state.visible.add(id(x,y));
+      state.seen.add(id(x,y));
+    }
+  }
+}
+function makeSlots(container, activeIndex = -1) {
+  container.replaceChildren();
+  [...state.word].forEach((letter,index) => {
+    const slot = document.createElement('span');
+    slot.className = 'slot';
+    if (!state.found[index]) slot.classList.add('missing');
+    if (index === activeIndex) slot.classList.add('active');
+    slot.textContent = state.found[index] ? letter : index === activeIndex ? '?' : '·';
+    slot.setAttribute('aria-label', state.found[index] ? letter : `Letra ${index+1} oculta`);
+    container.append(slot);
+  });
+}
+function complete() { return state.found.every(Boolean); }
+function hud() {
+  $('icon').textContent = state.icon;
+  $('floor').textContent = `Andar ${state.floor} de ${finalFloor}`;
+  $('level').textContent = levels[state.level-1];
+  $('coins').textContent = `🪙 ${state.coins}`;
+  $('health').textContent = `♥ ${state.health}/5`;
+  $('health').setAttribute('aria-label', `Vitalidade: ${state.health} de 5`);
+  $('progress').textContent = `Letras: ${state.total-state.found.filter(value=>!value).length}/${state.total}`;
+  $('guide').textContent = complete() ? (state.floor===finalFloor ? '🐉 Ir ao dragão' : '🗝️ Ir à escada') : '🧭 Guiar';
+  $('heal').textContent = `🧪 Curar (${state.potions})`;
+  $('reveal').textContent = `📜 Mapa (${state.scrolls})`;
+  $('heal').disabled = !state.potions || state.health===5;
+  $('reveal').disabled = !state.scrolls || state.seen.size===cols*rows;
+  makeSlots($('slots'));
+}
+function pathTo(target, knownOnly = false) {
+  const queue = [state.hero], previous = new Map([[id(state.hero.x,state.hero.y),null]]);
+  for (let i=0;i<queue.length;i++) {
+    const point = queue[i];
+    if (same(point,target)) {
+      const path = [];
+      let step = point;
+      while (!same(step,state.hero)) { path.push(step); step = previous.get(id(step.x,step.y)); }
+      return path.reverse();
+    }
+    for (const [dx,dy] of directions) {
+      const x = point.x+dx, y = point.y+dy;
+      const key = id(x,y);
+      if (!state.grid[y]?.[x] || previous.has(key) || (knownOnly && !state.seen.has(key))) continue;
+      previous.set(key,point);
+      queue.push({x,y});
+    }
+  }
+  return null;
+}
+function targetEntity() {
+  if (complete()) return state.entities[0];
+  return state.entities.filter(ent=>ent.index!==undefined && !ent.done)
+    .map(ent=>({ent,distance:pathTo(ent)?.length ?? Infinity}))
+    .sort((a,b)=>a.distance-b.distance)[0]?.ent;
+}
+function walk(path) {
+  stopHold();
+  stopRoute();
+  if (!path) { status('Explore mais perto antes de tocar nesse piso.'); draw(); return; }
+  state.path = path;
+  function tick() {
+    if (main.inert) return;
+    const next = state.path.shift();
+    if (next) {
+      step(next);
+      if (state.path.length) routeTimer = setTimeout(tick, 125);
+    } else interact();
+  }
+  tick();
+}
+function step(point) {
+  if (main.inert || !state.grid[point.y]?.[point.x]) return;
+  state.hero = point;
+  revealNearby();
+  interact();
+  draw();
+}
+function interact() {
+  const ent = state.entities.find(item=>!item.done && same(item,state.hero));
+  if (!ent) return;
+  if (ent.type === 'owl') {
+    const tip = 'Luma diz: '+state.clue+' Ouça a palavra: '+state.word+'.';
+    status(tip);
+    speak(tip);
+    return;
+  }
+  if (ent.type === 'stairs') {
+    if (!complete()) { status('A escada está trancada. Encontre as letras que faltam.'); return; }
+    if (state.floor===finalFloor) { bossRound=0; openBoss(); return; }
+    $('victory-word').textContent = `${state.icon} ${state.word} · ${state.coins} moedas`;
+    tone([392,494,587,784]);
+    show($('victory'));
+    speak(`Andar ${state.floor} conquistado! ${state.word}.`);
+  } else if (ent.index !== undefined) {
+    openChallenge(ent);
+  } else {
+    ent.done = true;
+    if (ent.type === 'potion') state.potions++;
+    else state.scrolls++;
+    status(ent.type === 'potion' ? 'Você encontrou uma poção!' : 'Você encontrou um pergaminho!');
+    tone([440,660]);
+    hud();
+  }
+}
+function question() {
+  if (active.index===0) return 'Qual é a primeira letra da palavra?';
+  if (active.index===state.word.length-1) return 'Qual é a última letra da palavra?';
+  return `Qual é a ${['','segunda','terceira','quarta'][active.index] || 'quinta'} letra da palavra?`;
+}
+function openChallenge(ent) {
+  active = ent;
+  const answer = state.word[ent.index];
+  const vowels = 'AEIOUÃ';
+  const alphabet = vowels.includes(answer) ? vowels : 'BCDFGHJKLMNPQRSTVWXYZ';
+  const choices = shuffle([answer,...shuffle([...alphabet].filter(letter=>letter!==answer)).slice(0,2)]);
+  $('encounter').textContent = ent.type === 'chest' ? 'Baú de runas' : 'Guardião das letras';
+  $('question').textContent = question();
+  $('challenge-icon').textContent = state.icon;
+  $('clue').textContent = state.clue;
+  $('feedback').textContent = '';
+  $('return').hidden = true;
+  makeSlots($('challenge-slots'),ent.index);
+  $('options').replaceChildren();
+  choices.forEach((letter,i) => {
+    const button = document.createElement('button');
+    button.textContent = letter;
+    button.setAttribute('aria-keyshortcuts',String(i+1));
+    button.addEventListener('click',()=>answerChallenge(letter,button));
+    $('options').append(button);
+  });
+  show($('challenge'));
+  $('listen-challenge').focus();
+  speak(`${state.word}. ${question()}`);
+}
+function answerChallenge(letter,button) {
+  if (active.done || button.disabled) return;
+  if (letter!==state.word[active.index]) {
+    state.health = Math.max(1,state.health-1);
+    speak(`Você escolheu ${letter}. Escute a palavra: ${state.word}.`);
+    $('feedback').textContent = `Essa é a letra ${letter}. Tente outra!`;
+    button.disabled = true;
+    $('options').querySelector('button:not(:disabled)')?.focus();
+    tone([247,196]);
+    hud();
+    return;
+  }
+  active.done = true;
+  state.found[active.index] = true;
+  state.coins += 10;
+  $('options').querySelectorAll('button').forEach(option=>option.disabled=true);
+  makeSlots($('challenge-slots'));
+  $('feedback').textContent = `Isso! Letra ${letter}. ${complete() ? 'Leia em partes: '+syllables[state.word].replaceAll('-',' · ')+'.' : 'Escute a palavra outra vez.'}`;
+  $('return').hidden = false;
+  $('return').focus();
+  effect("coin");
+  speak(`Letra ${letter}. ${state.word}!`);
+  if (complete()) {
+    state.mark = state.entities[0];
+    state.seen.add(id(state.mark.x,state.mark.y));
+  }
+  hud();
+  draw();
+}
+function leaveChallenge() {
+  close($('challenge'));
+  status(complete() ? (state.floor===finalFloor ? 'Palavra completa! Encontre o dragão.' : `${state.word}! A escada está aberta.`) : active.done ? 'Encontre a próxima letra.' : 'Volte ao desafio quando quiser.');
+  active = null;
+  $('guide').focus();
+}
+const sprites = {
+  hero: ['.....yyyy.......','....yggggy......','...gggggggg.....','..gggggggggg....','...bsssssbb.....','...sfbsbfss.....','....ssssss......','..ggrrrrrgg.....','.ggggrrygggg....','.sgggyyggggs....','..sgggggggs.....','...ggyyyyg......','....bb..bb......','...bbb..bbb.....','...yyy..yyy.....','................'],
+  dragon: ['r..........r....','.rr..yy..rr.....','.rrryyyyrrr.....','..rrvvvvrr......','...vfyvfvv......','..vvvvvvvvv.....','...vffffvv......','.r..vvvv...r....','rrrvyvvvyvrrr...','rrrrvyyyvvrrrr..','..rvvyyyvvv..vv.','...vvyyyvvvvvv..','...vvv.vvv......','..rrr...rrr.....','................','................'],
+  guardian: ['.r....r.','.rr..rr.','.rrrrrr.','rryrryrr','rrrrrrrr','.rfsfr..','..rrrr..','.rr..rr.'],
+  chest: ['........','.yyyyyy.','ybbybby.','yyyyyyyy','ybbybbby','ybbbybby','yyyyyyyy','........'],
+  potion: ['...yy...','...ss...','...ss...','..srrs..','.srrrrs.','.srrfrs.','..ssss..','........'],
+  scroll: ['........','.yyyyyy.','.yffffy.','..fyff..','..fyyf..','.yffffy.','.yyyyyy.','........']
+};
+const palette = {v:'#8e64b4',g:'#68d9b0',s:'#d5ab83',f:'#fff1dc',b:'#3a776d',r:'#a95b80',y:'#f6bb63'};
+function sprite(name,x,y) {
+  const size = sprites[name].length;
+  const unit = Math.max(1,Math.floor(tile/(size+1)));
+  const offset = Math.floor((tile-unit*size)/2);
+  sprites[name].forEach((row,sy)=>[...row].forEach((pixel,sx)=>{
+    if (!palette[pixel]) return;
+    ctx.fillStyle = palette[pixel];
+    ctx.fillRect(x+offset+sx*unit,y+offset+sy*unit,unit,unit);
+  }));
+}
+function draw() {
+  if (!state) return;
+  const {width,height} = canvas.getBoundingClientRect();
+  const density = Math.min(window.devicePixelRatio || 1, 2);
+  const pixelWidth = Math.round(width*density), pixelHeight = Math.round(height*density);
+  if (canvas.width!==pixelWidth || canvas.height!==pixelHeight) {
+    canvas.width = pixelWidth;
+    canvas.height = pixelHeight;
+  }
+  ctx.setTransform(density,0,0,density,0,0);
+  ctx.fillStyle = '#14222a';
+  ctx.fillRect(0,0,width,height);
+  tile = Math.round(Math.max(50, Math.min(86, height/6)) * (zoomed ? 1.35 : 1));
+  ox = Math.round((width-cols*tile)/2);
+  oy = Math.round((height-rows*tile)/2);
+  if (height < rows*tile) oy = Math.round(Math.min(0,Math.max(height-rows*tile,height/2-(state.hero.y+.5)*tile)));
+  if (width < cols*tile) ox = Math.round(Math.min(0,Math.max(width-cols*tile,width/2-(state.hero.x+.5)*tile)));
+  for (let y=0;y<rows;y++) for (let x=0;x<cols;x++) {
+    const key = id(x,y);
+    if (!state.seen.has(key)) continue;
+    const px = ox+x*tile, py = oy+y*tile;
+    const floor = state.grid[y][x];
+    const alternate = (x*11+y*19)%4 === 0;
+    ctx.fillStyle = floor ? alternate ? '#496061' : '#425654' : '#303e45';
+    ctx.fillRect(px,py,tile-1,tile-1);
+    ctx.fillStyle = floor ? '#627571' : '#77847e';
+    ctx.fillRect(px,py,tile-1,floor ? 1 : Math.round(tile*.25));
+    if (!floor) {
+      ctx.fillStyle='#495b60';
+      ctx.fillRect(px+2,py+tile*.3,tile*.45,tile*.26);
+      ctx.fillRect(px+tile*.52,py+tile*.3,tile*.45,tile*.26);
+      ctx.fillRect(px+tile*.25,py+tile*.62,tile*.62,tile*.28);
+      if ((x+2*y)%7===0) {
+        ctx.fillStyle='#753f30'; ctx.fillRect(px+tile*.43,py+tile*.42,tile*.12,tile*.35);
+        ctx.fillStyle='#ff9a48'; ctx.fillRect(px+tile*.38,py+tile*.22,tile*.23,tile*.28);
+        ctx.fillStyle='#ffe492'; ctx.fillRect(px+tile*.44,py+tile*.17,tile*.10,tile*.26);
+      }
+    }
+    if (floor===2) {
+      ctx.fillStyle = '#486559';
+      ctx.fillRect(px+4,py+tile-8,2,5);
+      ctx.fillRect(px+7,py+tile-10,2,6);
+    }
+    if (!state.visible.has(key)) {
+      ctx.fillStyle = '#100d166e';
+      ctx.fillRect(px,py,tile,tile);
+    }
+  }
+  for (const {x,y} of state.path) {
+    ctx.fillStyle = '#d49a5e';
+    ctx.fillRect(ox+x*tile+tile/2-2,oy+y*tile+tile/2-2,4,4);
+  }
+  for (const ent of state.entities) {
+    if (ent.done || !state.seen.has(id(ent.x,ent.y))) continue;
+    const px = ox+ent.x*tile, py = oy+ent.y*tile;
+    if (ent.type==='owl') {
+      if (owl.complete && owl.naturalWidth) ctx.drawImage(owl,px+tile*.16,py+tile*.14,tile*.68,tile*.68);
+      else sprite('guardian',px,py);
+    } else if (ent.type==='stairs' && state.floor===finalFloor) {
+      sprite('dragon',px,py);
+    } else if (ent.type==='stairs') {
+      for (let i=0;i<4;i++) {
+        ctx.fillStyle = complete() ? ['#ffce85','#c09863','#947148','#644e36'][i] : ['#957888','#755d70','#584453','#40333e'][i];
+        ctx.fillRect(px+3+i,py+3+i*(tile-6)/4,tile-6-i*2,(tile-6)/4-1);
+      }
+    } else sprite(ent.type,px,py);
+    if (state.mark === ent) {
+      ctx.strokeStyle = '#ffcd80';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(px+2,py+2,tile-4,tile-4);
+    }
+  }
+  const hx = ox+state.hero.x*tile, hy = oy+state.hero.y*tile;
+  const glow = ctx.createRadialGradient(hx+tile/2,hy+tile/2,0,hx+tile/2,hy+tile/2,tile*1.45);
+  glow.addColorStop(0,'#fdb86336');
+  glow.addColorStop(1,'#fdb86300');
+  ctx.fillStyle = glow;
+  ctx.fillRect(hx-tile,hy-tile,tile*3,tile*3);
+  ctx.fillStyle='#eee9a0'; ctx.fillRect(hx+tile*.23,hy+tile*.93,tile*.54,3);
+  sprite('hero',hx,hy);
+}
+function move(dir) {
+  if (main.inert) return;
+  stopRoute();
+  const [dx,dy] = directions[dir];
+  step({x:state.hero.x+dx,y:state.hero.y+dy});
+  draw();
+}
+function hold(dir,source) {
+  stopHold();
+  heldSource = source;
+  move(dir);
+  if (heldSource === source) holdTimer = setInterval(()=>move(dir),165);
+}
+function target(revealOnly) {
+  const ent = targetEntity();
+  if (!ent) return;
+  state.mark = ent;
+  state.seen.add(id(ent.x,ent.y));
+  if (revealOnly) {
+    status(complete() ? 'A lupa marcou a escada no mapa.' : 'A lupa marcou o próximo desafio no mapa.');
+    draw();
+  } else walk(pathTo(ent));
+}
+const finalChallenges = [
+  [{q:'Qual letra começa LUA?',choices:['L','B','S']},{q:'Qual letra começa GATO?',choices:['G','M','P']},{q:'Qual letra começa SOL?',choices:['S','T','C']}],
+  [{q:'Complete a palavra SAPO. SA mais qual pedaço?',choices:['PO','PA','PI']},{q:'Complete a palavra BOLA. BO mais qual pedaço?',choices:['LA','LE','LO']},{q:'Complete a palavra MAPA. MA mais qual pedaço?',choices:['PA','PE','PI']}],
+  [{q:'Junte as partes LU e A. Que palavra você leu?',choices:['LUA','LUTA','LUPA']},{q:'Leia a pista. Eu mio. Quem sou?',choices:['GATO','PATO','RATO']},{q:'Complete a frase. O sol ilumina o…',choices:['DIA','RIO','PÃO']}]
+];
+function openBoss() {
+  const item=finalChallenges[state.level-1][bossRound];
+  if (!$('boss').open) show($('boss'));
+  $('boss-line').textContent=`Runa ${bossRound+1} de 3 · O dragão protege a última página.`;
+  $('boss-prompt').textContent=item.q;
+  $('boss-feedback').textContent='';
+  $('boss-next').hidden=true;
+  $('boss-options').replaceChildren();
+  for (const word of shuffle(item.choices)) {
+    const b=document.createElement('button');
+    b.textContent=word;
+    b.onclick=()=>{
+      b.disabled=true;
+      if (word!==item.choices[0]) {
+        $('boss-feedback').textContent='Tente de novo. Você pode ouvir a pista.';
+        speak(item.q);
+        return;
+      }
+      effect('coin');
+      $('boss-feedback').textContent='Isso! Mais uma runa se acendeu.';
+      $('boss-options').querySelectorAll('button').forEach(btn=>btn.disabled=true);
+      $('boss-next').hidden=false;
+      $('boss-next').textContent=bossRound===2?'Abrir a última página':'Próxima runa';
+      $('boss-next').focus();
+    };
+    $('boss-options').append(b);
+  }
+  $('boss-listen').focus();
+  speak(item.q);
+}
+$('boss-listen').onclick=()=>speak($('boss-prompt').textContent);
+$('boss-next').onclick=()=>{
+  if (++bossRound<3) {openBoss();return;}
+  close($('boss'));
+  $('victory-title').textContent='O vale despertou!';
+  $('victory-word').textContent='O dragão ouviu sua leitura e devolveu a última página. Luma abriu o livro e todas as palavras voltaram a brilhar.';
+  $('next').textContent='Jogar outra aventura';
+  show($('victory'));
+  effect('book');
+  speak($('victory-word').textContent);
+};
+$('zoom').onclick=()=>{
+  zoomed=!zoomed;
+  $('zoom').setAttribute('aria-pressed',String(zoomed));
+  $('zoom').textContent=zoomed?'Zoom −':'Zoom +';
+  $('zoom').setAttribute('aria-label',zoomed?'Reduzir o zoom do mapa':'Aumentar o zoom do mapa');
+  draw();
+};
+$('tell').onclick=()=>speak($('story-text').textContent);
+$('begin').onclick=()=>{close($('story'));$('guide').focus();speakWord();};
+function speakWord() { speak(`${state.word}. ${state.clue}`); }
+$('listen').onclick = speakWord;
+$('listen-challenge').onclick = () => active.done ? speak(state.word) : speak(`${state.word}. ${question()}`);
+$('audio').onclick = () => {
+  audio = !audio;
+  if (!audio) { window.speechSynthesis?.cancel(); Object.values(sounds).forEach(sound=>sound.pause()); }
+  $('audio').textContent = audio ? 'Som ligado' : 'Som desligado';
+  $('audio').setAttribute('aria-pressed',String(audio));
+};
+$('menu').onclick = () => {
+  $('resume').hidden = false;
+  show($('start'));
+  $('resume').focus();
+};
+$('resume').onclick = () => close($('start'));
+$('return').onclick = leaveChallenge;
+$('guide').onclick = () => target(false);
+$('hint').onclick = () => target(true);
+$('heal').onclick = () => {
+  state.potions--;
+  state.health = 5;
+  hud();
+  tone([392,523,659]);
+  status('A poção restaurou sua vitalidade.');
+};
+$('reveal').onclick = () => {
+  state.scrolls--;
+  for (let key=0;key<cols*rows;key++) state.seen.add(key);
+  hud();
+  draw();
+  tone([330,494,659]);
+  status('O pergaminho revelou o mapa inteiro.');
+};
+$('next').onclick = () => {
+  if (state.floor===finalFloor) {
+    close($('victory'));
+    state=null;
+    $('resume').hidden=true;
+    $('victory-title').textContent='Andar conquistado!';
+    $('next').textContent='Descer ao próximo andar ↓';
+    show($('start'));
+    return;
+  }
+  state.floor++;
+  state.health = Math.min(5,state.health+1);
+  newFloor();
+  close($('victory'));
+  $('guide').focus();
+  speakWord();
+};
+document.querySelectorAll('[data-level]').forEach(button=>{
+  button.onclick = () => {
+    deck = [];
+    state = {level:Number(button.dataset.level),floor:1,health:5,coins:0,potions:1,scrolls:1,path:[]};
+    newFloor();
+    close($('start'));
+    show($('story'));
+    effect('book');
+    speak($('story-text').textContent);
+  };
+});
+document.querySelectorAll('dialog').forEach(dialog=>{
+  dialog.addEventListener('cancel',event=>{
+    event.preventDefault();
+    if (dialog===$('challenge')) leaveChallenge();
+    if (dialog===$('start') && state) close(dialog);
+  });
+});
+document.querySelectorAll('[data-dir]').forEach(button=>{
+  const dir = Number(button.dataset.dir);
+  button.onpointerdown = event => {
+    if (!event.isPrimary || event.button!==0) return;
+    button.setPointerCapture(event.pointerId);
+    hold(dir,button);
+  };
+  button.onlostpointercapture = () => { if (heldSource===button) stopHold(); };
+  button.onclick = event => { if (!event.detail) move(dir); };
+});
+let pointer;
+canvas.onpointerdown = event => {
+  if (!event.isPrimary || event.button!==0) return;
+  stopRoute();
+  draw();
+  canvas.setPointerCapture(event.pointerId);
+  pointer = {x:event.clientX,y:event.clientY,id:event.pointerId};
+};
+canvas.onpointerup = event => {
+  if (pointer?.id!==event.pointerId || main.inert) return;
+  const dx = event.clientX-pointer.x, dy = event.clientY-pointer.y;
+  pointer = null;
+  if (Math.hypot(dx,dy)>24) {
+    move(Math.abs(dx)>Math.abs(dy) ? dx>0?3:1 : dy>0?2:0);
+    return;
+  }
+  const rect = canvas.getBoundingClientRect();
+  const x = Math.floor((event.clientX-rect.left-ox)/tile);
+  const y = Math.floor((event.clientY-rect.top-oy)/tile);
+  if (state.grid[y]?.[x] && state.seen.has(id(x,y))) walk(pathTo({x,y},true));
+};
+canvas.onlostpointercapture = () => { pointer = null; };
+window.addEventListener('keydown',event=>{
+  if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
+  if ($('challenge').open && /^[123]$/.test(event.key)) {
+    event.preventDefault();
+    $('options').children[Number(event.key)-1]?.click();
+    return;
+  }
+  const key = event.key.toLowerCase();
+  if (main.inert || !Object.hasOwn(keys,key)) return;
+  event.preventDefault();
+  if (!event.repeat) hold(keys[key],key);
+});
+window.addEventListener('keyup',event=>{ if (event.key.toLowerCase()===heldSource) stopHold(); });
+window.addEventListener('blur',stopHold);
+document.addEventListener('visibilitychange',()=>{ if (document.hidden) stopHold(); });
+new ResizeObserver(draw).observe(canvas);
+show($('start'));
+</script>
+</body>
+</html>
