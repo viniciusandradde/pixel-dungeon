@@ -1,0 +1,23 @@
+name: Literacy domain tests
+on:
+  push:
+    paths:
+      - 'development/literacy/**'
+      - '.github/workflows/literacy-tests.yml'
+  pull_request:
+    paths:
+      - 'development/literacy/**'
+      - '.github/workflows/literacy-tests.yml'
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: |
+          mkdir -p build/literacy
+          javac -encoding UTF-8 -d build/literacy $(find development/literacy -name '*.java')
+          java -cp build/literacy com.vsa.literacy.LiteracyEngineTest
