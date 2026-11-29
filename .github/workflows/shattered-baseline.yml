@@ -1,0 +1,35 @@
+name: Audit Shattered baseline
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/shattered-baseline.yml'
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Clone exact original snapshot
+        run: |
+          git clone https://github.com/00-Evan/shattered-pixel-dungeon.git original
+          git -C original checkout --detach 0fbf411d7e785c4cd99e2459d5361e2c534d65f6
+          git -C original fsck --full
+          git -C original ls-tree -r HEAD > inventory.txt
+          git -C original rev-parse HEAD > revision.txt
+          git -C original status --porcelain
+          find original -iname '*license*' -o -iname '*credit*' -o -iname '*notice*' > license-paths.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: baseline-audit
+          path: |
+            inventory.txt
+            revision.txt
+            license-paths.txt
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Inspect Gradle targets
+        working-directory: original
+        run: bash gradlew projects && bash gradlew tasks --all
