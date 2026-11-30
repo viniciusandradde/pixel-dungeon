@@ -12,7 +12,7 @@ A biblioteca em verde profundo e dourado dá lugar a paletas próprias em cada m
 
 ## Duas maneiras de jogar
 
-- **Aprendiz, de 4 a 6 anos.** A criança ouve a palavra, vê uma pista ilustrada e digita a inicial. O acerto abre a escolha de arma. Uma tentativa de escrita pode ser repetida sem perder vida ou turno.
+- **Aprendiz, de 4 a 6 anos.** A criança ouve a palavra, vê a palavra ilustrada e toca na inicial entre três letras grandes. O acerto abre a escolha de arma. Um toque incorreto dá uma pista e preserva a vida e o turno.
 - **Explorador, de 6 a 13 anos.** O combate começa com as armas disponíveis. A escrita acontece na coleta dos equipamentos e fragmentos. As primeiras fases mostram a palavra inteira. Depois há lacunas e ditado com repetição.
 - Aos seis anos, a família pode escolher qualquer uma das duas experiências. O navegador salva a posição no mapa, os itens recolhidos e o último turno estável. Ao perder toda a vida, a aventura recomeça com os recursos do início da fase.
 
@@ -53,16 +53,16 @@ O Pixel Dungeon de Watabou usa movimento em grade e turnos compartilhados entre 
 
 Na campanha de Luma, cada passo ou espera dá aos guardiões visíveis a oportunidade de se aproximar uma casa. Eles respeitam paredes e casas ocupadas. Uma rota automática é interrompida ao chegar ao alcance de um guardião. Com uma casa livre entre os dois, esperar o avanço prepara um primeiro golpe com dois pontos extras de dano.
 
-O encontro mostra o próximo movimento do adversário. Aparar um golpe carregado consome o turno, bloqueia o dano e prepara a resposta. Durante a recuperação do inimigo, o jogador pode gastar seu poder elemental ou deixá-lo disponível para o turno seguinte. Os chefes atingem com mais força quando chegam à metade da vida. A escrita continua ligada ao ataque no modo Aprendiz e ao recolhimento no modo Explorador.
+O encontro mostra o próximo movimento do adversário. Aparar um golpe carregado consome o turno, bloqueia o dano e prepara a resposta. Durante a recuperação do inimigo, o jogador pode gastar seu poder elemental ou deixá-lo disponível para o turno seguinte. Os chefes atingem com mais força quando chegam à metade da vida. O Aprendiz escolhe uma letra por toque antes de atacar. O Explorador escreve ao recolher os tesouros.
 
 ## Acervo da biblioteca
 
-Quatro aparências acompanham os modos de letramento. A escolha muda o retrato e as cores do personagem. O baú reúne as ilustrações de equipamento, os níveis e o tempo de recarga. As conquistas registram o primeiro acerto de escrita, a vitória sobre um chefe, a primeira arma suprema e o fim da campanha. O navegador guarda a coleção entre aventuras.
+Quatro aparências acompanham os modos de letramento. A escolha muda o retrato e as cores do personagem. O baú reúne as ilustrações de equipamento, os níveis e o tempo de recarga. As conquistas registram o primeiro acerto de letramento, a vitória sobre um chefe, a primeira arma suprema e o fim da campanha. O navegador guarda a coleção entre aventuras.
 
 ![Retratos, equipamentos e conquistas da biblioteca](assets/acervo.webp)
 
 ## Prévia de exploração no mapa
 
-A campanha web de Luma usa folhas de sprites e terrenos da versão 4.0.3 de Shattered Pixel Dungeon. Os quadros de caminhada e ataque acompanham o turno do herói. O jogador pode tocar para caminhar em oito direções, examinar uma casa, mirar com o arco a até quatro casas ou usar a lança a até duas. Uma parede bloqueia a linha de tiro. A recarga pertence ao equipamento e avança também ao caminhar ou esperar.
+O Bosque das Raízes usa as pedras verdes, a coruja e o herói em pixel art da imagem de referência. O mapa permanece visível durante o combate. O jogador pode tocar para caminhar em oito direções, examinar uma casa, mirar com o arco a até quatro casas ou usar a lança a até duas. Uma parede bloqueia a linha de tiro. A recarga pertence ao equipamento e avança também ao caminhar ou esperar.
 
-[Abrir a prévia](https://viniciusandradde.github.io/pixel-dungeon/previa/) · [Fontes e licenças dos sprites](assets/shattered/ORIGEM.md)
+[Jogar a campanha](https://viniciusandradde.github.io/pixel-dungeon/)

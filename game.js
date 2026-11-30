@@ -331,14 +331,14 @@ const looks=[
   {name:'Arquivista',cloak:'#c08edc',trim:'#704988',face:'#986548'}
 ];
 const feats=[
-  ['Primeira página','Acerte um desafio de escrita.'],
+  ['Primeira página','Acerte um desafio de letras.'],
   ['Selo aberto','Vença um chefe de capítulo.'],
   ['Forma suprema','Eleve uma arma ao nível 10.'],
   ['Nome de Lume','Restaure o último mundo.']
 ];
 const preview = location.pathname.split('/').includes('previa');
 const collectionKey = preview ? 'luma-previa-acervo' : 'luma-acervo';
-let appearance=0, earned=new Set();
+let appearance=2, earned=new Set();
 try{
   const data=JSON.parse(localStorage.getItem(collectionKey)||'{}');
   if(Number.isInteger(data.look)&&looks[data.look])appearance=data.look;
@@ -378,30 +378,8 @@ function showMedals(){
     details.append(name,hint);row.append(card(8+i),details);list.append(row);
   });
 }
-function sheet(name){
-  const image=new Image();
-  image.src='assets/shattered/'+name+'.png';
-  image.onload=()=>draw();
-  return image;
-}
-const heroes=['huntress','mage','warrior','rogue'].map(sheet);
-const regions=['sewers','prison','caves','caves_crystal','caves_gnoll','city','halls'].map(key=>sheet('tiles_'+key));
-const regionByWorld=[0,0,4,3,2,6,5,1,2,5,6];
 function sprite(name,x,y){
-  const atlas=heroes[appearance];
-  if(name==='hero' && atlas.naturalWidth){
-    const now=performance.now();
-    const acting=impactEffect && same(impactEffect.from,state.hero);
-    const walking=motion?.heroFrom && !same(motion.heroFrom,state.hero);
-    let frame=0;
-    if(!reducedMotion.matches){
-      if(acting)frame=13+Math.min(2,Math.floor((now-impactEffect.start)/85));
-      else if(walking)frame=2+Math.min(5,Math.floor((now-motion.start)*6/stepMillis));
-    }
-    const scale=tile/16;
-    const tier=Math.min(5,1+Math.floor(Math.max(...state.bag)/2));
-    ctx.drawImage(atlas,frame*12,tier*15,12,15,Math.round(x+2*scale),Math.round(y),Math.round(12*scale),Math.round(15*scale));
-  }else paintSprite(ctx,sprites[name],name==='hero'?heroColors():palette,x,y,tile);
+  paintSprite(ctx,sprites[name],name==='hero'?heroColors():palette,x,y,tile);
 }
 function paintCreature(context,x,y,side){
   paintSprite(context,creatures[worldIndex()],{d:'#23323a',g:creatureColors[worldIndex()],h:'#ffdf9c',f:'#fff7e1'},x,y,side);
@@ -472,13 +450,7 @@ function draw() {
     const floor = state.grid[y][x];
     const variant=(x*11+y*19+state.floor*7)%7;
     const frame=floor===0?(variant===0?6:variant<3?7:5):floor===2?4:variant%4;
-    const regional=regions[regionByWorld[worldIndex()]];
-    if(regional.naturalWidth){
-      const floorFrame=[0,0,6,0,12,1,7][variant];
-      const terrain=floor===0?(variant===0?49:variant===4?52:48):floor===2?(variant%2?2:8):floorFrame;
-      ctx.drawImage(regional,(terrain%16)*16,Math.floor(terrain/16)*16,16,16,px,py,tile,tile);
-      ctx.fillStyle=world().stone+'28';ctx.fillRect(px,py,tile,tile);
-    }else if(stones.naturalWidth)ctx.drawImage(stones,frame*32,worldIndex()*32,32,32,px,py,tile,tile);
+    if(stones.naturalWidth)ctx.drawImage(stones,frame*32,worldIndex()*32,32,32,px,py,tile,tile);
     else {ctx.fillStyle=floor?world().stone:'#394547';ctx.fillRect(px,py,tile,tile);}
     if(floor && !state.grid[y-1]?.[x]){
       ctx.fillStyle='#10131942';ctx.fillRect(px,py,tile,tile*.12);
@@ -665,7 +637,9 @@ function resumeStage() {
   if (!savedScene) { startStage(checkpoint); return; }
   const {seen, victory, opponent, ready, deck:remaining, ...fields} = savedScene;
   savedScene = null;
-  state = {...checkpoint, cooldowns:[0,0,0,0], ...fields, seen:new Set(seen), path:[], mark:null};
+  const previousFoe=fields.entities?.[opponent];
+  const remainingCooldowns=previousFoe?.cool?.map(available=>Math.max(0,available-(previousFoe.round||1)));
+  state = {...checkpoint, cooldowns:remainingCooldowns||[0,0,0,0], ...fields, seen:new Set(seen), path:[], mark:null};
   deck = remaining;
   revealNearby(); hud(); draw();
   if (victory) { win(); return; }
@@ -740,6 +714,7 @@ function encounter(ent,item=false){
   $('encounter').textContent=item?'Guardar no baú':fight.boss?(stage()===11?'Eco de '+world().boss:world().boss):world().foe;
   $('feedback').textContent='';
   main.classList.add('engaged');
+  document.querySelector('.actions').inert=true;
   $('combat').show();
   beginTurn();draw();
 }
@@ -776,30 +751,62 @@ function beginTurn(){
     fight.spoken='A palavra é '+fight.answer+'. Escreva para guardar o tesouro.';
   }else{
     const w=fight.turn===1?[state.word,state.icon]:words[(state.floor+fight.turn-2)%words.length];
-    fight.answer=w[0][0];fight.prompt=w[1]+' '+w[0]+'. Digite a primeira letra para liberar o ataque.';
+    fight.answer=w[0][0];
+    fight.prompt=w[1]+' '+w[0]+' · Toque na primeira letra.';
+    fight.spoken='Qual é a primeira letra de '+w[0]+'? Toque nela.';
     life();
   }
   fight.attempts=0;
-  $('prompt').textContent=fight.prompt;$('entry').maxLength=item?20:2;
+  $('prompt').textContent=fight.prompt;
+  $('entry').hidden=!item;
+  $('entry').disabled=!item;
+  $('spell').querySelector('[type=submit]').hidden=!item;
+  const choices=$('letters');
+  choices.replaceChildren();
+  choices.hidden=item||fight.ready;
+  if(!choices.hidden){
+    const distractors=shuffle([...new Set(words.map(([word])=>word[0]))].filter(letter=>letter!==fight.answer)).slice(0,2);
+    for(const letter of shuffle([fight.answer,...distractors])){
+      const button=document.createElement('button');
+      button.type='button';
+      button.textContent=letter;
+      button.onclick=()=>selectLetter(letter,button);
+      choices.append(button);
+    }
+  }
   if(!fight.ready)speak(fight.spoken||fight.prompt);
   renderAttacks();
 }
-$('spell').onsubmit=e=>{
-  e.preventDefault();
-  if(!fight||fight.locked||fight.ready)return;
-  const v=$('entry').value.trim().normalize('NFC').toLocaleUpperCase('pt-BR');
-  if (v !== fight.answer) {
-    fight.attempts++;
-    const hint = fight.item
-      ? (fight.attempts === 1 ? 'Começa com '+fight.answer[0]+' e tem '+fight.answer.length+' letras.' : 'Leia devagar: '+[...fight.answer].join(' · ')+'.')
-      : 'Veja o começo da palavra. Digite '+fight.answer+'.';
-    $('feedback').textContent = hint;
-    speak(hint); $('entry').select(); return;
+function selectLetter(letter,button){
+  if(!fight||fight.item||fight.ready||fight.locked)return;
+  if(letter!==fight.answer){
+    button.disabled=true;
+    const message='Essa é a letra '+letter+'. Procure a letra '+fight.answer+'.';
+    $('feedback').textContent=message;
+    speak(message);
+    return;
   }
   unlockFeat(0);
-  if(fight.item){const ent=active;leave();loot(ent);return;}
-  fight.ready=true;$('spell').hidden=true;$('feedback').textContent='Letra certa! Agora escolha seu ataque.';
-  renderAttacks();saveProgress();
+  fight.ready=true;
+  $('spell').hidden=true;
+  $('feedback').textContent='Letra '+letter+'! Agora escolha seu ataque.';
+  renderAttacks();
+  saveProgress();
+}
+$('spell').onsubmit=e=>{
+  e.preventDefault();
+  if(!fight?.item||fight.locked)return;
+  const value=$('entry').value.trim().normalize('NFC').toLocaleUpperCase('pt-BR');
+  if(value!==fight.answer){
+    fight.attempts++;
+    const hint=fight.attempts===1?'Começa com '+fight.answer[0]+' e tem '+fight.answer.length+' letras.':'Leia devagar: '+[...fight.answer].join(' · ')+'.';
+    $('feedback').textContent=hint;
+    speak(hint);$('entry').select();return;
+  }
+  unlockFeat(0);
+  const ent=active;
+  leave();
+  loot(ent);
 };
 $('hear').onclick=()=>speak(fight.spoken||fight.prompt);
 function renderAttacks(){
@@ -869,7 +876,7 @@ function attack(k){
     },380);
   },410);
 }
-function leave(){cancelAnimationFrame(effectFrame);impactEffect=null;clearTimeout(timer);main.classList.remove('engaged','supreme');close($('combat'));fight=null;active=null;hud();draw();saveProgress();}
+function leave(){cancelAnimationFrame(effectFrame);impactEffect=null;clearTimeout(timer);main.classList.remove('engaged','supreme');document.querySelector('.actions').inert=false;close($('combat'));fight=null;active=null;hud();draw();saveProgress();}
 $('escape').onclick=()=>{if(!fight?.locked)leave();};
 function win(){
   if(isBoss())unlockFeat(1);
