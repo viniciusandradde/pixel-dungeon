@@ -14,3 +14,7 @@ Comparei a primeira fase de Tomb of the Mask em execução com o código da vers
 O ritmo atende a dois tipos de jogo. Na tumba, o rastro longo deixa visível uma travessia rápida por várias casas. Na masmorra, a poeira curta deixa legíveis a casa de destino e o adversário ao lado. A criança pode observar o mapa e pensar na letra pelo tempo que precisar. O cenário atualiza cerca de 12 vezes por segundo em repouso. Caminhadas e impactos usam os quadros do navegador. Abrir um menu suspende o movimento ambiente, e a preferência de movimento reduzido do dispositivo mantém o mapa em repouso.
 
 A demonstração reúne quatro capturas do jogo na mesma posição. Cada coluna ou linha muda a arma usada contra o guardião. [Ver os quatro poderes em movimento](poderes-em-movimento.gif)
+
+## Inventário para aplicação
+
+A planilha cruza as 50 fichas do conjunto Pixel Art VFX com 26 situações da campanha e os onze mundos. Ela separa a duração original do recurso, os tempos observados no navegador e as metas de luz e animação para integração. [Baixar o inventário de efeitos](Inventario-VFX.xlsx)
