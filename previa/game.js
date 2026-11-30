@@ -17,6 +17,7 @@ const canvas = $('map'), ctx = canvas.getContext('2d'), main = document.querySel
 let state,active,audio=true,audioContext,routeTimer,deck=[],tile,ox,oy,zoomed=false;
 let motion = null, animationFrame = 0;
 const stepMillis = 165;
+let leadingFoot=1;
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const distance = (a,b) => Math.max(Math.abs(a.x-b.x),Math.abs(a.y-b.y));
 const owl=new Image();owl.src='assets/luma.png';owl.onload=()=>draw();
@@ -263,6 +264,8 @@ function step(point) {
   if(isBoss() && same(stairs,point) && complete()){stopRoute();encounter(stairs);draw();saveProgress();return;}
   const from=state.hero;
   advanceCooldowns();
+  if(point.x!==from.x)state.facing=Math.sign(point.x-from.x);
+  leadingFoot*=-1;
   state.hero=point;
   revealNearby();
   interact();
@@ -292,7 +295,6 @@ function displayPosition(entity,from) {
   return {x:from.x+(entity.x-from.x)*blend,y:from.y+(entity.y-from.y)*blend};
 }
 const sprites = {
-  hero: ['.....yyyy.......','....yggggy......','...gggggggg.....','..gggggggggg....','...bsssssbb.....','...sfbsbfss.....','....ssssss......','..ggrrrrrgg.....','.ggggrrygggg....','.sgggyyggggs....','..sgggggggs.....','...ggyyyyg......','....bb..bb......','...bbb..bbb.....','...yyy..yyy.....','................'],
   guardian: ['.r....r.','.rr..rr.','.rrrrrr.','rryrryrr','rrrrrrrr','.rfsfr..','..rrrr..','.rr..rr.'],
   chest: ['........','.yyyyyy.','ybbybby.','yyyyyyyy','ybbybbby','ybbbybby','yyyyyyyy','........'],
   potion: ['...yy...','...ss...','...ss...','..srrs..','.srrrrs.','.srrfrs.','..ssss..','........'],
@@ -357,7 +359,7 @@ function card(index){
   return image;
 }
 function heroColors(){
-  const look=looks[appearance];return {...palette,g:look.cloak,b:look.trim,s:look.face};
+  const look=looks[appearance];return {...palette,g:look.cloak,b:look.trim,s:look.face,d:'#22262b',h:'#ffdf9b',m:'#805543',a:'#aababa'};
 }
 function showLooks(){
   const portraits=$('looks');portraits.replaceChildren();
@@ -379,18 +381,108 @@ function showMedals(){
   });
 }
 function sprite(name,x,y){
-  paintSprite(ctx,sprites[name],name==='hero'?heroColors():palette,x,y,tile);
+  paintSprite(ctx,sprites[name],palette,x,y,tile);
+}
+// Right-facing figure. Feet, cloak, forearm and equipment have separate poses.
+const adventurer=[
+  '......dddd......','....ddggghd.....','...dbgggghgd....',
+  '..dbgggggggdd...','.dbbbbyyyyhhhd..','..dmmsfsssd.....',
+  '...dmsfssssd....','...dmssshhd.....','..dbbdddmd......',
+  '.dbggggrrrd.....','.dbggbbaagd.....','dbggbbgayygd....',
+  'dbgbbgggagd.....','.dbbdyyhyyd.....','..dddgggbbd.....'
+];
+const heroFeet=['.ddd','dbbd','dadd','ddhh'];
+function heldKind(){
+  return state.bag[state.equipped]>0?state.equipped:state.bag.findIndex(lv=>lv>0);
+}
+function paintPixels(rows,colors,x,y){
+  rows.forEach((row,j)=>[...row].forEach((key,i)=>{
+    if(!colors[key])return;
+    ctx.fillStyle=colors[key];ctx.fillRect(x+i,y+j,1,1);
+  }));
+}
+// The grip is the local origin. The tip of a blade points along the x-axis.
+function handWeapon(k,level,swing){
+  if(k<0)return;
+  const glow=gear[k].color, length=6+Math.floor(level/3);
+  const rect=(x,y,w,h,color)=>{ctx.fillStyle=color;ctx.fillRect(x,y,w,h);};
+  if(k===0||k===2){
+    const shaft=k===2?7:2;
+    rect(-2,-1,shaft+3,2,'#533626');rect(-2,-1,shaft+2,1,'#ce9a65');
+    rect(shaft,-2,length,3,'#303c49');rect(shaft,-2,length-1,1,'#f8ebce');
+    rect(shaft, -1,length,1,glow);rect(shaft+length,-2,1,2,glow);
+    if(k===0)rect(shaft-1,-3,2,6,'#f5c178');
+  }else if(k===1){
+    for(let y=-6;y<=6;y++){
+      const x=3-Math.floor(Math.abs(y)/2);
+      rect(x,y,2,1,'#ae713d');rect(x,y,1,1,glow);
+      rect(-Math.round((1-Math.abs(y)/6)*swing*3),y,1,1,'#e8dfc0');
+    }
+    rect(-3,0,length+2,1,'#e4c791');rect(length-1,-1,2,3,glow);
+  }else{
+    rect(-1,-5,6,9,'#333f38');rect(0,-5,4,10,glow);
+    rect(0,-3,4,6,'#44715b');rect(1,-4,1,7,'#b9d2a5');rect(1,4,2,2,glow);
+  }
+}
+function drawHero(x,y){
+  const colors=heroColors(), now=performance.now();
+  const walking=motion?.heroFrom && !same(motion.heroFrom,state.hero);
+  const stride=walking?Math.sin(Math.PI*Math.min(1,(now-motion.start)/stepMillis))*leadingFoot:0;
+  const effect=impactEffect;
+  const striking=effect && effect.fromHero && !reducedMotion.matches;
+  const swing=striking?Math.sin(Math.PI*Math.min(1,(now-effect.start)/400)):0;
+  const face=state.facing||1, k=heldKind();
+  const angle=striking?Math.atan2(effect.direction.y,Math.abs(effect.direction.x)):0;
+  const reach=k===2?3:k===1?-1:1.5;
+  ctx.save();
+  ctx.translate(Math.round(x+tile*.5),Math.round(y+tile*.5));
+  ctx.scale(tile/23,tile/23);
+  ctx.fillStyle='#10171d88';ctx.beginPath();ctx.ellipse(0,9,7.4,1.5,0,0,2*Math.PI);ctx.fill();
+  ctx.scale(face,1);
+  ctx.translate(Math.round(swing*1.5),-Math.round(Math.abs(stride)));
+  paintPixels(heroFeet,colors,-5-Math.round(stride*2),5+Math.round(stride));
+  paintPixels(heroFeet,colors,1+Math.round(stride*2),5-Math.round(stride));
+  paintPixels(adventurer,colors,-8,-10);
+  ctx.translate(3+Math.round(swing*reach),2+Math.round(stride));
+  const resting=k===0?-.98:k===2?-.76:0;
+  const rotation=k===0?angle+.55:k===2||k===1?angle:0;
+  ctx.rotate(resting+(rotation-resting)*swing+stride*.12);
+  handWeapon(k,state.bag[k]||0,swing);
+  ctx.fillStyle=colors.b;ctx.fillRect(-3,-1,3,3);
+  ctx.fillStyle=colors.s;ctx.fillRect(-1,-1,2,2);
+  ctx.restore();
 }
 function paintCreature(context,x,y,side){
-  paintSprite(context,creatures[worldIndex()],{d:'#23323a',g:creatureColors[worldIndex()],h:'#ffdf9c',f:'#fff7e1'},x,y,side);
+  const matrix=creatures[worldIndex()];
+  const scale=side/16;
+  context.save();
+  context.translate(x+(side-matrix[0].length*scale)/2,y+(side-matrix.length*scale)/2);
+  context.scale(scale,scale);
+  const tint=creatureColors[worldIndex()];
+  const colors={g:tint,d:'#2b3540',h:'#efd295',f:'#fff7dc'};
+  matrix.forEach((row,j)=>[...row].forEach((pixel,i)=>{
+    if(!colors[pixel])return;
+    context.fillStyle=colors[pixel];context.fillRect(i,j,1,1);
+    if(pixel==='g' && !colors[matrix[j-1]?.[i]]){
+      context.fillStyle='#fff6b980';context.fillRect(i,j,1,.35);
+    }else if(pixel==='g' && !colors[matrix[j+1]?.[i]]){
+      context.fillStyle='#15232885';context.fillRect(i,j+.55,1,.45);
+    }else if(pixel==='f'){
+      context.fillStyle='#31343a';context.fillRect(i+.4,j+.3,.55,.7);
+    }
+  }));
+  context.restore();
 }
 const stones=new Image();
 stones.src='assets/pedras.png';
 stones.onload=()=>draw();
 let impactEffect=null, effectFrame=0;
-function mapEffect(source,target,kind,amount){
+function mapEffect(source,target,kind,amount,hpBefore){
   cancelAnimationFrame(effectFrame);
-  impactEffect={from:{...source},to:{...target},kind,amount,start:performance.now()};
+  const fromHero=source===state.hero;
+  const direction={x:target.x-source.x,y:target.y-source.y};
+  if(fromHero && direction.x)state.facing=Math.sign(direction.x);
+  impactEffect={from:{...source},to:{...target},fromHero,direction,kind,amount,hpBefore,start:performance.now()};
   function frame(now){
     if(!impactEffect)return;
     if(now-impactEffect.start>=400)impactEffect=null;
@@ -471,6 +563,7 @@ function draw() {
     ctx.fillStyle = '#d49a5e';
     ctx.fillRect(ox+x*tile+tile/2-2,oy+y*tile+tile/2-2,4,4);
   }
+  const healthBars=[];
   for (const ent of state.entities) {
     if (ent.done || !state.seen.has(id(ent.x,ent.y))) continue;
     if (ent.type==='guardian' && !state.visible.has(id(ent.x,ent.y))) continue;
@@ -480,22 +573,20 @@ function draw() {
       if (owl.complete && owl.naturalWidth) ctx.drawImage(owl,px+tile*.16,py+tile*.14,tile*.68,tile*.68);
       else sprite('guardian',px,py);
     } else if (ent.type==='stairs' && isBoss()) {
-      drawToken(px,py,true);
+      drawToken(ent,px,py,true);
     } else if (ent.type==='stairs') {
       for (let i=0;i<4;i++) {
         ctx.fillStyle = complete() ? ['#ffce85','#c09863','#947148','#644e36'][i] : ['#957888','#755d70','#584453','#40333e'][i];
         ctx.fillRect(px+3+i,py+3+i*(tile-6)/4,tile-6-i*2,(tile-6)/4-1);
       }
-    } else if(ent.type==='guardian') drawToken(px,py,false);
+    } else if(ent.type==='guardian') drawToken(ent,px,py,false);
     else if(ent.type==='gem' || ent.type==='relic'){
       ctx.fillStyle=gear[ent.kind].color;
       if(ent.type==='gem'){ctx.beginPath();ctx.moveTo(px+tile*.5,py+tile*.22);ctx.lineTo(px+tile*.72,py+tile*.47);ctx.lineTo(px+tile*.5,py+tile*.8);ctx.lineTo(px+tile*.28,py+tile*.47);ctx.closePath();ctx.fill();}
       else drawWeapon(ctx,ent.kind,state.bag[ent.kind]||1,px,py,tile);
     } else sprite(ent.type,px,py);
     if((ent.type==='guardian'||(ent.type==='stairs' && isBoss())) && state.visible.has(id(ent.x,ent.y))){
-      const barWidth=tile*.68;
-      ctx.fillStyle='#1b2021';ctx.fillRect(px+tile*.16-1,py+2,barWidth+2,5);
-      ctx.fillStyle='#f09572';ctx.fillRect(px+tile*.16,py+3,barWidth*(ent.hp??ent.maxHP)/ent.maxHP,3);
+      healthBars.push({ent,px,py});
     }
     if ((aim!==null && ent.type==='guardian' && inReach(aim,ent)) || state.mark === ent || (fight && ent===active)) {
       ctx.strokeStyle = '#ffcd80';
@@ -510,7 +601,8 @@ function draw() {
   ctx.fillStyle = glow;
   ctx.fillRect(hx-tile,hy-tile,tile*3,tile*3);
   ctx.fillStyle='#eee9a0'; ctx.fillRect(hx+tile*.23,hy+tile*.93,tile*.54,3);
-  sprite('hero',hx,hy);
+  drawHero(hx,hy);
+  for(const {ent,px,py} of healthBars)drawEnemyHealth(ent,px,py);
   drawImpact();
 }
 function stage(){return (state.floor-1)%stagesPerWorld+1;}
@@ -524,7 +616,28 @@ const art=worlds.map((_,i)=>{
   img.onload=()=>draw();
   return img;
 });
-function drawToken(x,y,boss){
+function drawEnemyHealth(ent,x,y){
+  const max=ent.maxHP, hp=ent.hp??max;
+  const width=Math.round(tile*.80), height=Math.max(4,Math.round(tile*.09));
+  const left=Math.round(x+(tile-width)/2), top=Math.round(y+1);
+  const effect=impactEffect;
+  const hit=effect?.fromHero && effect.hpBefore!=null && ent===active;
+  const time=hit?Math.min(1,(performance.now()-effect.start)/320):1;
+  const trail=hit&&!reducedMotion.matches?hp+(effect.hpBefore-hp)*(1-time):hp;
+  ctx.fillStyle='#0b1015';ctx.fillRect(left-1,top-1,width+2,height+2);
+  ctx.fillStyle='#693738';ctx.fillRect(left,top,width,height);
+  ctx.fillStyle='#ffdc9c';ctx.fillRect(left,top,Math.round(width*trail/max),height);
+  ctx.fillStyle=hp/max>.5?'#8dd56d':hp/max>.25?'#edb757':'#eb6957';
+  ctx.fillRect(left,top,Math.round(width*hp/max),height);
+}
+function drawToken(ent,x,y,boss){
+  const moving=motion?.tracks.has(ent);
+  const hop=moving?Math.sin(Math.PI*Math.min(1,(performance.now()-motion.start)/stepMillis)):0;
+  const hit=impactEffect?.fromHero && ent===active && impactEffect.amount>0 && !reducedMotion.matches;
+  const recoil=hit?Math.sin(Math.PI*Math.min(1,(performance.now()-impactEffect.start)/260)):0;
+  if(hit){x+=Math.sign(impactEffect.direction.x)*tile*.09*recoil;y+=Math.sign(impactEffect.direction.y)*tile*.09*recoil;}
+  y-=Math.round(tile*.085*hop);
+
   if(!boss){
     ctx.fillStyle='#16212488';
     ctx.beginPath();ctx.ellipse(x+tile*.5,y+tile*.8,tile*.31,tile*.07,0,0,2*Math.PI);ctx.fill();
@@ -604,7 +717,9 @@ function refreshBelt(){
     b.append(weaponIcon(k,lv));
     b.onclick=()=>{
       setExamine(false);
+      state.equipped=k;
       aim=aim===k?null:k;
+      saveProgress();
       status(aim===null?'Mira cancelada.':gear[k].name+' · Toque em um guardião a até '+reaches[k]+(reaches[k]===1?' casa.':' casas.'));
       refreshBelt();draw();
     };
@@ -628,7 +743,7 @@ function saveProgress() {
   if (!checkpoint || !state || fight?.locked) return;
   const {grid, hero, entities, word, icon, clue, health, bag, gems, potions, scrolls} = state;
   const scene = {grid, hero, entities, word, icon, clue, health, bag, gems, potions, scrolls,
-    cooldowns:state.cooldowns, seen:[...state.seen], deck, victory:$('victory').open,
+    equipped:heldKind(), facing:state.facing, cooldowns:state.cooldowns, seen:[...state.seen], deck, victory:$('victory').open,
     opponent:fight ? entities.indexOf(active) : -1, ready:fight?.ready || false};
   try { localStorage.setItem(saveKey, JSON.stringify({...checkpoint, scene})); } catch {}
 }
@@ -653,8 +768,8 @@ function resumeStage() {
 }
 
 function startStage(data) {
-  const {level, floor, bag, gems, potions, scrolls} = data;
-  checkpoint = {level, floor, bag:[...bag], gems:[...gems], potions, scrolls};
+  const {level, floor, bag, gems, potions, scrolls, equipped} = data;
+  checkpoint = {level, floor, equipped, bag:[...bag], gems:[...gems], potions, scrolls};
   state = {...checkpoint, bag:[...bag], gems:[...gems], health:16, cooldowns:[0,0,0,0], path:[]};
   savedScene = null;
   newFloor(); saveProgress();
@@ -675,11 +790,13 @@ function hud(){
 }
 let fight=null, timer=0;
 function loot(ent){
+  const held=heldKind();
   const k=ent.kind;
   if(ent.type==='gem')state.gems[k]++;
   else if(state.bag[k])state.gems[k]++;
   else state.bag[k]=1;
   if(state.bag[k]){state.bag[k]=Math.min(10,state.bag[k]+state.gems[k]);state.gems[k]=0;}
+  state.equipped=held>=0?held:heldKind();
   ent.done=true;if(state.bag[k]===10)unlockFeat(2);effect('coin');
   status(state.bag[k]?gear[k].name+' no baú · nível '+state.bag[k]:'Fragmento de '+gear[k].element+' guardado no baú.');
   hud();draw();saveProgress();
@@ -847,10 +964,12 @@ function attack(k){
   advanceCooldowns();
   if(k>=0)state.cooldowns[k]=gear[k].cool;
   if(k===0)fight.burn=2;
+  if(k>=0)state.equipped=k;
+  const hpBefore=fight.hp;
   fight.hp=Math.max(0,fight.hp-damage);active.hp=fight.hp;life();
   $('turn').textContent='Turno '+fight.turn+' · Seu ataque';
   $('feedback').textContent=parry?'Você aparou! +2 de dano no próximo ataque.':(k<0?'Impacto!':gear[k].tip)+' Dano: '+damage+'.';
-  mapEffect(state.hero,parry?state.hero:active,k,damage);
+  mapEffect(state.hero,parry?state.hero:active,k,damage,hpBefore);
   if(lv===10){main.style.setProperty('--magic',gear[k].color);main.classList.add('supreme');}
   effect('spell');
   timer=setTimeout(()=>{
