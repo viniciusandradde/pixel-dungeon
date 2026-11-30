@@ -951,14 +951,18 @@ canvas.addEventListener('pointerup',e=>{
   walk(pathTo({x,y},true));
 });
 const film=$('film');
-let filmReady;
-function prepareFilm(){
-  if(!filmReady)filmReady=fetch('assets/prologo.mp4').then(response=>{
-    if(!response.ok)throw Error('Vídeo indisponível');
-    return response.blob();
-  }).then(blob=>{film.src=URL.createObjectURL(blob);}).catch(()=>{film.src='assets/prologo.mp4';});
-  return filmReady;
+const openingKey='pixel-luma-abertura-vista';
+let openingSeen=false;
+function rememberOpening(){
+  openingSeen=true;
+  try{localStorage.setItem(openingKey,'1');}catch{}
 }
+function hasSeenOpening(){
+  if(openingSeen)return true;
+  try{return localStorage.getItem(openingKey)==='1';}catch{return false;}
+}
+// Older campaigns could only be saved after the opening.
+if(checkpoint)rememberOpening();
 let illustrated=false, elapsed=0, lastFrame=0, frameId=0;
 function playIllustrations(time){
   if(!illustrated)return;
@@ -966,7 +970,7 @@ function playIllustrations(time){
   lastFrame=time;
   film.poster=elapsed<7.5?'assets/portal.webp':elapsed<15.5?'assets/abertura.webp':art[10].src;
   $('caption').textContent=subtitles.filter(([t])=>t<=elapsed).at(-1)[1];
-  if(elapsed>=23.5){$('begin').disabled=false;$('play').hidden=true;return;}
+  if(elapsed>=23.5){finishOpening();return;}
   frameId=requestAnimationFrame(playIllustrations);
 }
 film.onerror=()=>{
@@ -980,20 +984,38 @@ const subtitles=[[0,'Era uma vez uma biblioteca que guardava onze mundos.'],[3.3
 film.ontimeupdate=()=>{$('caption').textContent=subtitles.filter(([t])=>t<=film.currentTime).at(-1)[1];};
 film.onplay=()=>$('play').textContent='Pausar';
 film.onpause=()=>{if(!illustrated)$('play').textContent='Assistir';};
-film.onended=()=>{$('begin').disabled=false;$('begin').focus();$('play').textContent='Assistir novamente';};
+film.onended=finishOpening;
 $('play').onclick=()=>{
   if(!illustrated){if(film.paused)film.play().catch(()=>{});else film.pause();return;}
   if(frameId){cancelAnimationFrame(frameId);frameId=0;$('play').textContent='Assistir';}
   else{lastFrame=0;frameId=requestAnimationFrame(playIllustrations);$('play').textContent='Pausar';}
 };
-document.querySelectorAll('[data-level]').forEach(b=>b.onclick=async()=>{
-  chosenLevel=Number(b.dataset.level);$('begin').disabled=true;close($('start'));show($('opening'));cancelAnimationFrame(frameId);illustrated=false;elapsed=0;lastFrame=0;
-  $('play').hidden=false;film.poster='assets/abertura.webp';
-  if(!film.hasAttribute('src'))filmReady=null;
-  await prepareFilm();film.currentTime=0;film.muted=!audio;
-  $('begin').disabled=true;$('caption').textContent=subtitles[0][1];film.play().catch(()=>{$('play').textContent='Assistir';});
+function startAdventure(){
+  deck=[];
+  startStage({level:chosenLevel,floor:1,bag:[0,0,0,0],gems:[0,0,0,0],potions:1,scrolls:1});
+}
+function finishOpening(){
+  if(!$('opening').open)return;
+  close($('opening'));
+  cancelAnimationFrame(frameId);
+  illustrated=false;
+  film.pause();
+  film.removeAttribute('src');
+  film.load();
+  startAdventure();
+}
+document.querySelectorAll('[data-level]').forEach(b=>b.onclick=()=>{
+  chosenLevel=Number(b.dataset.level);
+  close($('start'));
+  if(hasSeenOpening()){startAdventure();return;}
+  show($('opening'));
+  rememberOpening();
+  $('caption').textContent=subtitles[0][1];
+  film.muted=!audio;
+  film.src='assets/prologo.mp4';
+  film.play().catch(()=>{if($('opening').open&&!illustrated)$('play').textContent='Assistir';});
 });
-$('begin').onclick=()=>{if($('begin').disabled)return;film.pause();close($('opening'));deck=[];startStage({level:chosenLevel,floor:1,bag:[0,0,0,0],gems:[0,0,0,0],potions:1,scrolls:1});};
+$('begin').onclick=finishOpening;
 function menu(){
   const progress=state || checkpoint;
   $('resume').hidden=!progress;

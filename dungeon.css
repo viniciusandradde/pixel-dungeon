@@ -29,3 +29,5 @@ dialog{border:1px solid #89764e;border-top:3px solid #b79a63;border-radius:9px;b
 #spell:has(#letters:not([hidden])) #hear{grid-column:2;grid-row:1}
 #spell:has(#letters:not([hidden])) #letters{grid-row:2}
 @media(max-height:500px) and (orientation:landscape){.shell.engaged .dock{max-height:100%;overflow:auto}.shell.engaged .actions{display:none}}
+
+.opening-head{display:flex;align-items:center;justify-content:space-between;gap:10px}.opening-head button{flex:none}
