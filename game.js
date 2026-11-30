@@ -68,11 +68,13 @@ function stopRoute() { clearTimeout(routeTimer); if (state) state.path = []; }
 function show(dialog) {
 
   stopRoute();
+  stopAmbient();
   main.inert = true;
   dialog.showModal();
 }
-function close(dialog) { main.inert = false; dialog.close(); }
+function close(dialog) { main.inert = false; dialog.close(); scheduleAmbient(); }
 function newFloor() {
+  rewards=[];
   motion = null;
   aim=null;setExamine(false);
 
@@ -442,6 +444,7 @@ function drawHero(x,y){
   ctx.translate(Math.round(swing*1.5),-Math.round(Math.abs(stride)));
   paintPixels(heroFeet,colors,-5-Math.round(stride*2),5+Math.round(stride));
   paintPixels(heroFeet,colors,1+Math.round(stride*2),5-Math.round(stride));
+  if(!walking&&!striking&&!reducedMotion.matches)ctx.translate(0,Math.sin(now/520)*.30);
   paintPixels(adventurer,colors,-8,-10);
   ctx.translate(3+Math.round(swing*reach),2+Math.round(stride));
   const resting=k===0?-.98:k===2?-.76:0;
@@ -491,24 +494,38 @@ function mapEffect(source,target,kind,amount,hpBefore){
   }
   effectFrame=requestAnimationFrame(frame);
 }
+let ambientTimer=0, rewards=[];
+function stopAmbient(){
+  clearTimeout(ambientTimer);
+  ambientTimer=0;
+}
+function scheduleAmbient(){
+  if(ambientTimer || !state || document.hidden || main.inert || reducedMotion.matches)return;
+  ambientTimer=setTimeout(()=>{
+    ambientTimer=0;
+    if(!motion && !impactEffect && !document.hidden && !main.inert)draw();
+    else scheduleAmbient();
+  },83);
+}
+function reward(type,point,color,letter=''){
+  if(reducedMotion.matches)return;
+  rewards.push({type,x:point.x,y:point.y,color,letter,start:performance.now()});
+  rewards=rewards.slice(-10);
+  scheduleAmbient();
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stopAmbient();else draw();});
+reducedMotion.addEventListener('change',()=>{stopAmbient();rewards=[];draw();});
 function drawImpact(){
   const f=impactEffect;
   if(!f)return;
   const t=Math.min(1,(performance.now()-f.start)/400);
   const x=ox+(f.to.x+.5)*tile, y=oy+(f.to.y+.46)*tile;
   const sx=ox+(f.from.x+.5)*tile, sy=oy+(f.from.y+.46)*tile;
-  const color=gear[f.kind]?.color || (f.kind===-3?'#ffa187':'#ffdf9b');
+  const color=gear[f.kind]?.color || (f.kind===-3?(f.amount?'#ffa187':'#aee3cf'):'#ffdf9b');
   ctx.save();
   ctx.strokeStyle=color;ctx.fillStyle=color;ctx.lineWidth=Math.max(2,tile*.055);
   if(!reducedMotion.matches){
-    ctx.globalAlpha=1-t;
-    ctx.beginPath();ctx.moveTo(sx,sy);
-    if(f.kind===1){ctx.lineTo(sx*.55+x*.45+6,sy*.55+y*.45-8);ctx.lineTo(sx*.45+x*.55-6,sy*.45+y*.55+7);}
-    ctx.lineTo(x,y);ctx.stroke();
-    for(let i=0;i<9;i++){
-      const angle=i*Math.PI*2/9, spread=tile*(.08+t*.48);
-      ctx.fillRect(x+Math.cos(angle)*spread,y+Math.sin(angle)*spread,3,3);
-    }
+    paintElement(ctx,f.kind,sx,sy,x,y,tile,t,color);
   }
   ctx.globalAlpha=1;ctx.textAlign='center';ctx.font='bold '+Math.round(tile*.27)+'px monospace';
   const label=f.amount?'−'+f.amount:'DEFESA';
@@ -530,6 +547,8 @@ function draw() {
   ctx.fillStyle = '#0b1316';
   ctx.fillRect(0,0,width,height);
   tile = Math.round(Math.max(36, Math.min(74, height/6.8,width/7.8)) * (zoomed ? 1.35 : 1));
+  const animated=!reducedMotion.matches && !document.hidden && !main.inert;
+  const now=performance.now(), time=animated?now/1000:0;
   const heroDisplay=displayPosition(state.hero,motion?.heroFrom);
   ox = Math.round((width-cols*tile)/2);
   oy = Math.round((height-rows*tile)/2);
@@ -539,6 +558,7 @@ function draw() {
     const key = id(x,y);
     if (!state.seen.has(key)) continue;
     const px = ox+x*tile, py = oy+y*tile;
+    if(px+tile<0||py+tile<0||px>width||py>height)continue;
     const floor = state.grid[y][x];
     const variant=(x*11+y*19+state.floor*7)%7;
     const frame=floor===0?(variant===0?6:variant<3?7:5):floor===2?4:variant%4;
@@ -549,9 +569,12 @@ function draw() {
     }
     if(floor===0 && frame===6 && state.visible.has(key)){
       const tx=px+tile*.5,ty=py+tile*.44;
-      const light=ctx.createRadialGradient(tx,ty,0,tx,ty,tile*.75);
+      const flame=animated?Math.sin(time*5+x)*.07:0;
+      const light=ctx.createRadialGradient(tx,ty,0,tx,ty,tile*(.75+flame));
+      ctx.fillStyle='#ffdd8c';ctx.fillRect(tx-tile*.025,ty-tile*(.13+flame),tile*.05,tile*(.14+flame));
       light.addColorStop(0,'#ffd17d66');light.addColorStop(1,'#e9984200');ctx.fillStyle=light;ctx.fillRect(px,py,tile,tile);
     }
+    if(animated && floor && key%7===0 && state.visible.has(key))paintMote(ctx,worldIndex(),px,py,tile,time,key);
     if (!state.visible.has(key)) {
       ctx.fillStyle = '#100d166e';
       ctx.fillRect(px,py,tile,tile);
@@ -568,9 +591,16 @@ function draw() {
     if (ent.done || !state.seen.has(id(ent.x,ent.y))) continue;
     if (ent.type==='guardian' && !state.visible.has(id(ent.x,ent.y))) continue;
     const pos=displayPosition(ent,motion?.tracks.get(ent));
-    const px = ox+pos.x*tile, py = oy+pos.y*tile;
+    const px = ox+pos.x*tile, baseY=oy+pos.y*tile;
+    const movingHere=animated && state.visible.has(id(ent.x,ent.y));
+    const bob=movingHere?Math.sin(time*2.6+ent.x+ent.y)*tile*.035:0;
+    const py=['guardian','stairs'].includes(ent.type)?baseY:baseY+bob;
     if (ent.type==='owl') {
-      if (owl.complete && owl.naturalWidth) ctx.drawImage(owl,px+tile*.16,py+tile*.14,tile*.68,tile*.68);
+      if (owl.complete && owl.naturalWidth){
+        ctx.save();ctx.translate(px+tile*.5,py+tile*.75);
+        if(movingHere)ctx.rotate(.065*Math.sin(time*1.7));
+        ctx.drawImage(owl,-tile*.34,-tile*.61,tile*.68,tile*.68);ctx.restore();
+      }
       else sprite('guardian',px,py);
     } else if (ent.type==='stairs' && isBoss()) {
       drawToken(ent,px,py,true);
@@ -579,12 +609,19 @@ function draw() {
         ctx.fillStyle = complete() ? ['#ffce85','#c09863','#947148','#644e36'][i] : ['#957888','#755d70','#584453','#40333e'][i];
         ctx.fillRect(px+3+i,py+3+i*(tile-6)/4,tile-6-i*2,(tile-6)/4-1);
       }
+      if(complete() && movingHere){
+        const light=(time*.75)%1;ctx.fillStyle='#ffdf96';ctx.globalAlpha=Math.sin(light*Math.PI);
+        ctx.fillRect(px+tile*.26,py+tile*(.22+.5*light),tile*.48,2);ctx.globalAlpha=1;
+      }
     } else if(ent.type==='guardian') drawToken(ent,px,py,false);
     else if(ent.type==='gem' || ent.type==='relic'){
       ctx.fillStyle=gear[ent.kind].color;
       if(ent.type==='gem'){ctx.beginPath();ctx.moveTo(px+tile*.5,py+tile*.22);ctx.lineTo(px+tile*.72,py+tile*.47);ctx.lineTo(px+tile*.5,py+tile*.8);ctx.lineTo(px+tile*.28,py+tile*.47);ctx.closePath();ctx.fill();}
       else drawWeapon(ctx,ent.kind,state.bag[ent.kind]||1,px,py,tile);
     } else sprite(ent.type,px,py);
+    if(movingHere && ['relic','gem','scroll','potion'].includes(ent.type)){
+      const shine=Math.max(0,Math.sin(time*2.4+ent.x));ctx.fillStyle='#ffe8b4';gleam(ctx,px+tile*.72,py+tile*.29,tile*.063*shine);
+    }
     if((ent.type==='guardian'||(ent.type==='stairs' && isBoss())) && state.visible.has(id(ent.x,ent.y))){
       healthBars.push({ent,px,py});
     }
@@ -601,9 +638,18 @@ function draw() {
   ctx.fillStyle = glow;
   ctx.fillRect(hx-tile,hy-tile,tile*3,tile*3);
   ctx.fillStyle='#eee9a0'; ctx.fillRect(hx+tile*.23,hy+tile*.93,tile*.54,3);
+  if(motion && animated && !same(motion.heroFrom,state.hero)){
+    const u=Math.min(1,(now-motion.start)/stepMillis), from=motion.heroFrom;
+    ctx.fillStyle='#ceb798';ctx.globalAlpha=.48*(1-u);
+    for(let i=0;i<3;i++)ctx.fillRect(ox+(from.x+.40+i*.09)*tile,oy+(from.y+.89-u*i*.07)*tile,3,2);
+    ctx.globalAlpha=1;
+  }
   drawHero(hx,hy);
+  rewards=rewards.filter(e=>now-e.start<720);
+  if(animated)for(const e of rewards)paintReward(ctx,e,ox+(e.x+.5)*tile,oy+(e.y+.5)*tile,tile,(now-e.start)/720);
   for(const {ent,px,py} of healthBars)drawEnemyHealth(ent,px,py);
   drawImpact();
+  scheduleAmbient();
 }
 function stage(){return (state.floor-1)%stagesPerWorld+1;}
 function worldIndex(){return Math.floor((state.floor-1)/stagesPerWorld);}
@@ -638,13 +684,22 @@ function drawToken(ent,x,y,boss){
   if(hit){x+=Math.sign(impactEffect.direction.x)*tile*.09*recoil;y+=Math.sign(impactEffect.direction.y)*tile*.09*recoil;}
   y-=Math.round(tile*.085*hop);
 
+  const beat=reducedMotion.matches?0:Math.sin(performance.now()/380+ent.x);
+  if(ent===active && fight && !fight.locked && enemyIntent().damage>=4){
+    ctx.save();ctx.strokeStyle='#ffad70';ctx.lineWidth=2;ctx.globalAlpha=.74+.20*beat;
+    ctx.beginPath();ctx.ellipse(x+tile*.5,y+tile*.85,tile*.40,tile*.10,0,0,Math.PI*2);ctx.stroke();ctx.restore();
+  }
+  if((ent===active?fight?.burn:ent.burn)>0){
+    ctx.fillStyle='#ffbc65';diamond(ctx,x+tile*.82,y+tile*.48,tile*.056,tile*(.11+.03*beat));
+  }
   if(!boss){
     ctx.fillStyle='#16212488';
     ctx.beginPath();ctx.ellipse(x+tile*.5,y+tile*.8,tile*.31,tile*.07,0,0,2*Math.PI);ctx.fill();
-    paintCreature(ctx,x,y,tile);
+    ctx.save();ctx.translate(x+tile*.5,y+tile*.84);ctx.scale(1-.024*beat,1+.045*beat);
+    paintCreature(ctx,-tile*.5,-tile*.84,tile);ctx.restore();
     return;
   }
-  const size=.83;
+  const size=.83+.018*beat;
   ctx.save();
   ctx.translate(x+tile/2,y+tile/2);
   const r=tile*size/2;
@@ -791,12 +846,13 @@ function hud(){
 let fight=null, timer=0;
 function loot(ent){
   const held=heldKind();
-  const k=ent.kind;
+  const k=ent.kind, previousLevel=state.bag[k];
   if(ent.type==='gem')state.gems[k]++;
   else if(state.bag[k])state.gems[k]++;
   else state.bag[k]=1;
   if(state.bag[k]){state.bag[k]=Math.min(10,state.bag[k]+state.gems[k]);state.gems[k]=0;}
   state.equipped=held>=0?held:heldKind();
+  reward(previousLevel && state.bag[k]>previousLevel?'upgrade':'loot',ent,gear[k].color);
   ent.done=true;if(state.bag[k]===10)unlockFeat(2);effect('coin');
   status(state.bag[k]?gear[k].name+' no baú · nível '+state.bag[k]:'Fragmento de '+gear[k].element+' guardado no baú.');
   hud();draw();saveProgress();
@@ -818,6 +874,7 @@ function interact(){
   if(ent.type==='owl'){const line=world().story+' '+state.clue+' '+state.word+'.';speak(line);status(line);return;}
   ent.done=true;
   if(ent.type==='potion')state.potions++;else state.scrolls++;
+  reward('loot',ent,ent.type==='potion'?'#ffaea1':'#ffdfa2');
   effect('coin');hud();status('Item recolhido!');
 }
 function encounter(ent,item=false){
@@ -904,6 +961,7 @@ function selectLetter(letter,button){
     return;
   }
   unlockFeat(0);
+  reward('letter',state.hero,'#ffe5a1',letter);
   fight.ready=true;
   $('spell').hidden=true;
   $('feedback').textContent='Letra '+letter+'! Agora escolha seu ataque.';
@@ -974,7 +1032,7 @@ function attack(k){
   effect('spell');
   timer=setTimeout(()=>{
     main.classList.remove('supreme');
-    if(!fight.hp){const boss=fight.boss;active.done=true;leave();if(boss)win();else status('Guardião libertado! Continue explorando.');return;}
+    if(!fight.hp){const boss=fight.boss;reward('release',active,worldMotes[worldIndex()][1]);active.done=true;leave();if(boss)win();else status('Guardião libertado! Continue explorando.');return;}
     const hit=distant||parry||k===1||k===3?0:k===2?Math.min(1,intent.damage):intent.damage;
     $('turn').textContent='Turno '+fight.turn+' · Vez do oponente';
     if(!distant && intent.damage>0)mapEffect(active,state.hero,-3,hit);
@@ -1030,8 +1088,8 @@ $('guide').onclick=()=>{
   if(target.type==='guardian' && distance(target,state.hero)<=1 && cornerOpen(target,state.hero)){encounter(target);saveProgress();return;}
   walk(pathTo(target));
 };
-$('heal').onclick=()=>{if(state.potions&&state.health<16){state.potions--;state.health=16;hud();saveProgress();tone([390,520]);}};
-$('reveal').onclick=()=>{if(!state.scrolls)return;state.scrolls--;for(let i=0;i<rows*cols;i++)state.seen.add(i);hud();draw();saveProgress();};
+$('heal').onclick=()=>{if(state.potions&&state.health<16){state.potions--;reward('heal',state.hero,'#a4efb0');state.health=16;hud();saveProgress();tone([390,520]);}};
+$('reveal').onclick=()=>{if(!state.scrolls)return;reward('reveal',state.hero,'#fae5ac');state.scrolls--;for(let i=0;i<rows*cols;i++)state.seen.add(i);hud();draw();saveProgress();};
 $('zoom').onclick=()=>{zoomed=!zoomed;$('zoom').textContent=zoomed?'Zoom −':'Zoom +';draw();};
 $('audio').onclick=()=>{audio=!audio;$('audio').textContent=audio?'Som ligado':'Som desligado';if(!audio){window.speechSynthesis?.cancel();Object.values(sounds).forEach(s=>s.pause());}};
 let touch;

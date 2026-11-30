@@ -31,3 +31,19 @@ dialog{border:1px solid #89764e;border-top:3px solid #b79a63;border-radius:9px;b
 @media(max-height:500px) and (orientation:landscape){.shell.engaged .dock{max-height:100%;overflow:auto}.shell.engaged .actions{display:none}}
 
 .opening-head{display:flex;align-items:center;justify-content:space-between;gap:10px}.opening-head button{flex:none}
+
+@media(prefers-reduced-motion:no-preference){
+  #chest[open] .relic-card,#victory[open] .chapter,#attacks .item{animation:unfold .24s ease-out both}
+  #victory[open]{animation:seal .65s ease-out}
+  #feedback:not(:empty){animation:ink .25s ease-out}
+  #belt [aria-pressed=true]{box-shadow:0 0 7px #c9a65670}
+  @keyframes unfold{from{opacity:.45;transform:translateY(4px)}to{opacity:1;transform:none}}
+  @keyframes seal{from{box-shadow:0 0 30px #e7c67288}to{box-shadow:0 16px 60px #0009}}
+  @keyframes ink{from{color:#fff0bf}to{color:inherit}}
+}
+@media(prefers-reduced-motion:no-preference){
+  #start[open] .titleart img,#opening[open] .opening-head,#chest[open] h2{animation:unfold .32s ease-out}
+  #wardrobe[open] #looks button,#collection[open] .medal{animation:unfold .22s ease-out}
+  #letters button:disabled{transition:opacity .14s}
+  #attacks:not(:empty){animation:ink .25s ease-out}
+}
