@@ -47,3 +47,8 @@ dialog{border:1px solid #89764e;border-top:3px solid #b79a63;border-radius:9px;b
   #letters button:disabled{transition:opacity .14s}
   #attacks:not(:empty){animation:ink .25s ease-out}
 }
+.difficulty{display:grid;gap:.35rem;text-align:left;margin:.6rem 0;color:#e5d4a9}.difficulty select{font:inherit;border:1px solid #7f836e;border-radius:4px;background:#1e3032;color:#fff1d1;padding:.55rem}
+#passage{position:absolute;inset:0;pointer-events:none;display:grid;place-items:center;color:#fff1c8;text-shadow:0 2px 4px #000;font-weight:bold;font-size:1.2rem}
+#passage.crossing{z-index:2;background:#101d22cb}
+@media(prefers-reduced-motion:no-preference){#passage.crossing{animation:crossing .52s both}@keyframes crossing{0%,100%{opacity:0}38%,62%{opacity:1}}}
+@media(min-width:651px){.actions:has(#belt:not([hidden])){grid-template-columns:auto repeat(4,1fr)}}

@@ -73,8 +73,53 @@ function show(dialog) {
   dialog.showModal();
 }
 function close(dialog) { main.inert = false; dialog.close(); scheduleAmbient(); }
+const difficultyNames=['Trilha tranquila','Expedição','Mestre das profundezas'];
+const deckNames={'-1':'Subsolo','0':'Térreo','1':'Torre'};
+let chambers={}, travelling=false;
+function sceneKey(floor,depth){return floor+'/'+depth;}
+function stashRoom(){
+  const {grid,entities,word,clue,icon,seen,seals}=state;
+  chambers[sceneKey(state.floor,state.depth)]={tiles:grid.map(row=>row.join('')),entities,word,clue,icon,seen:[...seen],seals};
+}
+function stairsForRoom(){
+  if(state.depth)return [{x:1,y:2,type:'landing',delta:-state.depth}];
+  const doors=[{x:1,y:3,type:'landing',delta:-1},{x:4,y:1,type:'landing',delta:1}];
+  if(state.floor>1)doors.push({x:1,y:1,type:'previous'});
+  return doors;
+}
+function missingSeals(){return Math.max(0,state.difficulty-state.seals.length);}
+function crossStairs(floor,depth,arrival){
+  if(travelling)return;
+  const direction=floor===state.floor?Math.sign(depth-state.depth):Math.sign(state.floor-floor);
+  stopRoute();travelling=true;main.inert=true;
+  const veil=$('passage'), text=(direction>0?'Subindo':'Descendo')+' · '+deckNames[depth];
+  veil.textContent=text;veil.classList.add('crossing');
+  if(audio)tone(direction>0?[260,370,480]:[480,370,260]);
+  const ms=reducedMotion.matches?0:260;
+  setTimeout(()=>{
+    stashRoom();
+    state.floor=floor;state.depth=depth;
+    const room=chambers[sceneKey(floor,depth)];
+    bursts=[];rewards=[];motion=null;state.mark=null;aim=null;
+    if(room){
+      Object.assign(state,{grid:room.tiles.map(row=>Array.from(row,Number)),entities:room.entities,
+        word:room.word,clue:room.clue,icon:room.icon,seals:room.seals||[]});
+    }else newFloor();
+    const landing=state.entities.find(arrival);
+    state.hero=landing?{x:landing.x,y:landing.y}:{x:2,y:2};
+    if(!room && landing?.type==='previous')state.health=Math.min(16,state.health+2);
+    checkpoint={...checkpoint,floor};
+    revealNearby();hud();draw();saveProgress();
+    setTimeout(()=>{
+      veil.textContent='';veil.classList.remove('crossing');travelling=false;main.inert=false;
+      burst('blink-teleport',state.hero);
+      status(deckNames[depth]+' · '+(depth?'Encontre o selo e volte pela escada de chegada.':'Explore o andar. Toque nos degraus para atravessar.'));
+      draw();
+    },ms);
+  },ms);
+}
 function newFloor() {
-  rewards=[];
+  bursts=[];state.seals=[];rewards=[];
   motion = null;
   aim=null;setExamine(false);
 
@@ -93,6 +138,15 @@ function newFloor() {
     {x:1,y:1,w:5,h:4}, {x:8,y:1,w:4,h:4}, {x:14,y:2,w:4,h:4},
     {x:1,y:7,w:5,h:5}, {x:8,y:7,w:4,h:4}, {x:14,y:8,w:4,h:4}
   ];
+  if(state.depth<0){
+    Object.assign(rooms[1],{x:7,y:2,w:6,h:3});
+    Object.assign(rooms[3],{x:1,y:8,w:6,h:3});
+    Object.assign(rooms[4],{x:9,y:6,w:3,h:6});
+  }else if(state.depth>0){
+    Object.assign(rooms[1],{x:8,y:1,w:3,h:6});
+    Object.assign(rooms[2],{x:13,y:1,w:5,h:3});
+    Object.assign(rooms[4],{x:7,y:8,w:6,h:3});
+  }
   // Move the five outer rooms within their own sectors, keeping every corridor connected.
   for(const room of rooms.slice(1)){
     room.w=Math.max(3,room.w-Math.floor(Math.random()*2));
@@ -133,15 +187,19 @@ function newFloor() {
   const encounters=1+(stage()%3===0?1:0);
   state.entities=[{...centers[5],type:'stairs'}, {x:3,y:2,type:'owl'},
     {x:2,y:3,type:'relic',kind}, {type:'guardian',maxHP:5+Math.floor(stage()/4)+Math.min(8,worldIndex())}];
-  if(state.floor===1) Object.assign(state.entities[3],{x:5,y:3});
+  if(state.floor===1 && state.depth===0) Object.assign(state.entities[3],{x:5,y:3});
   if(encounters===2) state.entities.push({type:'guardian',maxHP:6});
+  for(let i=0;i<state.difficulty+(state.depth===-1?1:0);i++)state.entities.push({type:'guardian',maxHP:5+worldIndex()});
+  for(const foe of guardians())foe.maxHP+=state.difficulty*2+Math.abs(state.depth);
+  state.entities.push(...stairsForRoom());
   state.entities.push({type:'gem',kind},{type:'gem',kind},{type:'relic',kind:(kind+1)%4},{type:'potion'},{type:'scroll'});
   for(const ent of state.entities.filter(e=>e.x===undefined)){
     let spot=spots.pop(); if(same(spot,centers[5]))spot=spots.pop();Object.assign(ent,spot);
   }
-  if(isBoss()) Object.assign(state.entities[0],{maxHP:12+worldIndex()*2});
+  if(isBoss()) Object.assign(state.entities[0],{maxHP:12+worldIndex()*2+state.difficulty*4});
   revealNearby();
   hud();
+  burst('checkpoint-flag',state.hero);
   status(world().story+' Toque no piso para caminhar.');
   draw();
 }
@@ -214,12 +272,14 @@ function guardians() {
 }
 
 function enemyTurn(waiting, tracks) {
-  if (!state.bag.some(Boolean)) return;
+  const armed=state.bag.some(Boolean);
   for (const foe of guardians()) {
     if (!state.visible.has(id(foe.x,foe.y))) continue;
     const initialDistance=distance(foe,state.hero);
-    if (initialDistance>1) {
-      const occupied = new Set(state.entities.filter(e=>!e.done && e!==foe).map(e=>id(e.x,e.y)));
+    if (initialDistance>(armed?1:2) || (armed && initialDistance===1 && !cornerOpen(foe,state.hero))) {
+      // Keep the first weapon accessible. Armed heroes can be followed across loose loot.
+      const occupied = new Set(state.entities.filter(e=>!e.done && e!==foe &&
+        (!armed || ['guardian','stairs','previous','landing'].includes(e.type))).map(e=>id(e.x,e.y)));
       const path = pathTo(foe,false,occupied);
       const next = path?.at(-2);
       if (next) {
@@ -227,19 +287,16 @@ function enemyTurn(waiting, tracks) {
         Object.assign(foe,next);
       }
     }
-    if (distance(foe,state.hero)===1 && cornerOpen(foe,state.hero)) {
+    if (!fight && armed && distance(foe,state.hero)===1 && cornerOpen(foe,state.hero)) {
       stopRoute(); state.mark=foe;
-      if (waiting) {
-        encounter(foe);
-        if (fight && initialDistance>1) {
-          fight.primed=true;
-          foe.primed=true;
-          renderAttacks();
-          $('feedback').textContent='Você esperou em posição. Seu próximo golpe tem +2 de dano.';
-        }
-        return;
+      encounter(foe);
+      if (waiting && fight && initialDistance>1) {
+        fight.primed=true;
+        foe.primed=true;
+        renderAttacks();
+        $('feedback').textContent='Você esperou em posição. Seu próximo golpe tem +2 de dano.';
       }
-      status(world().foe+' ao lado! Toque nele para lutar ou deslize para recuar.');
+      return;
     }
   }
 }
@@ -263,7 +320,7 @@ function step(point) {
   const foe=guardians().find(ent=>same(ent,point));
   if(foe){stopRoute();encounter(foe);draw();saveProgress();return;}
   const stairs=state.entities[0];
-  if(isBoss() && same(stairs,point) && complete()){stopRoute();encounter(stairs);draw();saveProgress();return;}
+  if(isBoss() && !stairs.cleared && !missingSeals() && same(stairs,point) && complete()){stopRoute();encounter(stairs);draw();saveProgress();return;}
   const from=state.hero;
   advanceCooldowns();
   if(point.x!==from.x)state.facing=Math.sign(point.x-from.x);
@@ -272,7 +329,7 @@ function step(point) {
   revealNearby();
   interact();
   const tracks=new Map();
-  if(!fight && !main.inert)enemyTurn(false,tracks);
+  if(!fight && !main.inert && !travelling)enemyTurn(false,tracks);
   hud();
   animateStep(from,tracks);
   saveProgress();
@@ -505,7 +562,7 @@ function scheduleAmbient(){
     ambientTimer=0;
     if(!motion && !impactEffect && !document.hidden && !main.inert)draw();
     else scheduleAmbient();
-  },83);
+  },bursts.length?33:66);
 }
 function reward(type,point,color,letter=''){
   if(reducedMotion.matches)return;
@@ -574,6 +631,17 @@ function draw() {
       ctx.fillStyle='#ffdd8c';ctx.fillRect(tx-tile*.025,ty-tile*(.13+flame),tile*.05,tile*(.14+flame));
       light.addColorStop(0,'#ffd17d66');light.addColorStop(1,'#e9984200');ctx.fillStyle=light;ctx.fillRect(px,py,tile,tile);
     }
+    if(!floor && state.depth && frame===7){
+      ctx.save();ctx.translate(px,py);ctx.scale(tile/20,tile/20);
+      if(state.depth<0){
+        ctx.fillStyle='#574b73';ctx.fillRect(7,7,3,8);ctx.fillRect(11,5,2,9);
+        ctx.fillStyle='#ad9ec4';ctx.fillRect(7,7,1,5);ctx.fillRect(11,5,1,5);
+      }else{
+        ctx.fillStyle='#172736';ctx.fillRect(7,3,6,13);ctx.fillStyle='#b4ccd4';
+        ctx.fillRect(8,5,1,9);ctx.fillRect(11,5,1,9);ctx.fillStyle='#e2cd88';ctx.fillRect(7,15,6,1);
+      }
+      ctx.restore();
+    }
     if(animated && floor && key%7===0 && state.visible.has(key))paintMote(ctx,worldIndex(),px,py,tile,time,key);
     if (!state.visible.has(key)) {
       ctx.fillStyle = '#100d166e';
@@ -586,6 +654,8 @@ function draw() {
     ctx.fillStyle = '#d49a5e';
     ctx.fillRect(ox+x*tile+tile/2-2,oy+y*tile+tile/2-2,4,4);
   }
+  if(state.depth){ctx.fillStyle=state.depth<0?'#33223c28':'#c6cc8020';ctx.fillRect(0,0,width,height);}
+  drawBiome(now);
   const healthBars=[];
   for (const ent of state.entities) {
     if (ent.done || !state.seen.has(id(ent.x,ent.y))) continue;
@@ -602,14 +672,21 @@ function draw() {
         ctx.drawImage(owl,-tile*.34,-tile*.61,tile*.68,tile*.68);ctx.restore();
       }
       else sprite('guardian',px,py);
-    } else if (ent.type==='stairs' && isBoss()) {
+    } else if(ent.type==='landing'||ent.type==='previous'||(ent.type==='stairs'&&state.depth)){
+      const seal=ent.type==='stairs',up=ent.type==='previous'||ent.delta>0;
+      ctx.save();ctx.fillStyle='#17242d';ctx.fillRect(px+tile*.12,py+tile*.12,tile*.76,tile*.76);
+      ctx.fillStyle=seal?(ent.claimed?'#a2ac9d':'#ffd270'):up?'#a0efe0':'#d0adf4';
+      for(let i=0;i<3;i++)ctx.fillRect(px+tile*(.2+i*.055),py+tile*(.70-i*.12),tile*(.60-i*.11),tile*.07);
+      ctx.textAlign='center';ctx.font='bold '+Math.round(tile*.41)+'px sans-serif';
+      ctx.fillText(seal?(ent.claimed?'✓':'◆'):up?'↑':'↓',px+tile*.50,py+tile*.47);ctx.restore();
+    } else if (ent.type==='stairs' && isBoss() && !ent.cleared) {
       drawToken(ent,px,py,true);
     } else if (ent.type==='stairs') {
       for (let i=0;i<4;i++) {
-        ctx.fillStyle = complete() ? ['#ffce85','#c09863','#947148','#644e36'][i] : ['#957888','#755d70','#584453','#40333e'][i];
+        ctx.fillStyle = complete() && !missingSeals() ? ['#ffce85','#c09863','#947148','#644e36'][i] : ['#957888','#755d70','#584453','#40333e'][i];
         ctx.fillRect(px+3+i,py+3+i*(tile-6)/4,tile-6-i*2,(tile-6)/4-1);
       }
-      if(complete() && movingHere){
+      if(complete() && !missingSeals() && movingHere){
         const light=(time*.75)%1;ctx.fillStyle='#ffdf96';ctx.globalAlpha=Math.sin(light*Math.PI);
         ctx.fillRect(px+tile*.26,py+tile*(.22+.5*light),tile*.48,2);ctx.globalAlpha=1;
       }
@@ -622,7 +699,7 @@ function draw() {
     if(movingHere && ['relic','gem','scroll','potion'].includes(ent.type)){
       const shine=Math.max(0,Math.sin(time*2.4+ent.x));ctx.fillStyle='#ffe8b4';gleam(ctx,px+tile*.72,py+tile*.29,tile*.063*shine);
     }
-    if((ent.type==='guardian'||(ent.type==='stairs' && isBoss())) && state.visible.has(id(ent.x,ent.y))){
+    if((ent.type==='guardian'||(ent.type==='stairs' && isBoss() && !ent.cleared)) && state.visible.has(id(ent.x,ent.y))){
       healthBars.push({ent,px,py});
     }
     if ((aim!==null && ent.type==='guardian' && inReach(aim,ent)) || state.mark === ent || (fight && ent===active)) {
@@ -644,9 +721,11 @@ function draw() {
     for(let i=0;i<3;i++)ctx.fillRect(ox+(from.x+.40+i*.09)*tile,oy+(from.y+.89-u*i*.07)*tile,3,2);
     ctx.globalAlpha=1;
   }
-  drawHero(hx,hy);
+  const stagger=impactEffect && !impactEffect.fromHero && impactEffect.amount && animated?Math.sin(Math.min(1,(now-impactEffect.start)/400)*Math.PI)*tile*.12:0;
+  drawHero(hx+Math.sign(impactEffect?.direction.x||0)*stagger,hy+Math.sign(impactEffect?.direction.y||0)*stagger);
   rewards=rewards.filter(e=>now-e.start<720);
   if(animated)for(const e of rewards)paintReward(ctx,e,ox+(e.x+.5)*tile,oy+(e.y+.5)*tile,tile,(now-e.start)/720);
+  if(!reducedMotion.matches)drawBursts(now);
   for(const {ent,px,py} of healthBars)drawEnemyHealth(ent,px,py);
   drawImpact();
   scheduleAmbient();
@@ -654,7 +733,7 @@ function draw() {
 function stage(){return (state.floor-1)%stagesPerWorld+1;}
 function worldIndex(){return Math.floor((state.floor-1)/stagesPerWorld);}
 function world(){return worlds[worldIndex()];}
-function isBoss(){return stage()%11===0;}
+function isBoss(){return !state.depth && stage()%11===0;}
 function complete(){return state.entities.every(e=>e.type!=='guardian'||e.done);}
 const art=worlds.map((_,i)=>{
   const img=new Image();
@@ -682,6 +761,11 @@ function drawToken(ent,x,y,boss){
   const hit=impactEffect?.fromHero && ent===active && impactEffect.amount>0 && !reducedMotion.matches;
   const recoil=hit?Math.sin(Math.PI*Math.min(1,(performance.now()-impactEffect.start)/260)):0;
   if(hit){x+=Math.sign(impactEffect.direction.x)*tile*.09*recoil;y+=Math.sign(impactEffect.direction.y)*tile*.09*recoil;}
+  if(impactEffect && !impactEffect.fromHero && same(ent,impactEffect.from) && !reducedMotion.matches){
+    const t=Math.min(1,(performance.now()-impactEffect.start)/400);
+    const thrust=t<.20?-.12*Math.sin(t/.20*Math.PI):.48*Math.sin((t-.20)/.80*Math.PI);
+    x+=Math.sign(impactEffect.direction.x)*tile*thrust;y+=Math.sign(impactEffect.direction.y)*tile*thrust;
+  }
   y-=Math.round(tile*.085*hop);
 
   const beat=reducedMotion.matches?0:Math.sin(performance.now()/380+ent.x);
@@ -740,7 +824,11 @@ function examine(x,y){
   if(same(state.hero,{x,y}))return 'Você está aqui. Vida '+state.health+' de 16.';
   const ent=state.entities.find(e=>!e.done&&same(e,{x,y}));
   if(ent?.type==='guardian' && state.visible.has(id(x,y)))return world().foe+' · Vida '+(ent.hp??ent.maxHP)+' de '+ent.maxHP+'.';
-  if(ent?.type==='stairs')return isBoss()?world().boss+' guarda o selo.':complete()?'A escada está aberta.':'Liberte os guardiões para abrir a escada.';
+  if(ent?.type==='landing')return (ent.delta>0?'Subir':'Descer')+' para '+deckNames[state.depth+ent.delta]+'. Você pode voltar pelos mesmos degraus.';
+  if(ent?.type==='previous')return 'Escada para a fase anterior.';
+  if(ent?.type==='stairs' && state.depth)return ent.claimed?'Selo recolhido. Volte à escada de chegada.':'Pedestal do selo. Liberte os guardiões deste andar.';
+  if(ent?.type==='stairs' && missingSeals())return 'A saída precisa de mais '+missingSeals()+' selo(s). Procure os pedestais no subsolo e na torre.';
+  if(ent?.type==='stairs')return isBoss() && !ent.cleared?world().boss+' guarda o selo.':complete()?'A escada está aberta.':'Liberte os guardiões para abrir a escada.';
   if(ent?.type==='relic')return gear[ent.kind].name+' · '+gear[ent.kind].element+' · Alcance de '+reaches[ent.kind]+' casa(s).';
   if(ent?.type==='gem')return 'Fragmento de '+gear[ent.kind].element+'. Eleva o nível de '+gear[ent.kind].name.toLowerCase()+'.';
   if(ent?.type==='owl')return 'Luma, a coruja. Aproxime-se para ouvir uma pista.';
@@ -789,7 +877,8 @@ try {
   if (stored && [1,2].includes(stored.level) && Number.isInteger(stored.floor)
       && stored.floor >= 1 && stored.floor <= lastStage && stored.bag?.length === 4 && stored.gems?.length === 4) {
     const {scene, ...stageStart} = stored;
-    checkpoint = stageStart;
+    chambers=stageStart.chambers||{};delete stageStart.chambers;
+    checkpoint = {...stageStart,difficulty:stageStart.difficulty??0};
     savedScene = scene;
   }
 } catch {}
@@ -797,10 +886,10 @@ try {
 function saveProgress() {
   if (!checkpoint || !state || fight?.locked) return;
   const {grid, hero, entities, word, icon, clue, health, bag, gems, potions, scrolls} = state;
-  const scene = {grid, hero, entities, word, icon, clue, health, bag, gems, potions, scrolls,
+  const scene = {depth:state.depth,seals:state.seals,grid, hero, entities, word, icon, clue, health, bag, gems, potions, scrolls,
     equipped:heldKind(), facing:state.facing, cooldowns:state.cooldowns, seen:[...state.seen], deck, victory:$('victory').open,
     opponent:fight ? entities.indexOf(active) : -1, ready:fight?.ready || false};
-  try { localStorage.setItem(saveKey, JSON.stringify({...checkpoint, scene})); } catch {}
+  try { localStorage.setItem(saveKey, JSON.stringify({...checkpoint, chambers, scene})); } catch {}
 }
 
 function resumeStage() {
@@ -809,7 +898,8 @@ function resumeStage() {
   savedScene = null;
   const previousFoe=fields.entities?.[opponent];
   const remainingCooldowns=previousFoe?.cool?.map(available=>Math.max(0,available-(previousFoe.round||1)));
-  state = {...checkpoint, cooldowns:remainingCooldowns||[0,0,0,0], ...fields, seen:new Set(seen), path:[], mark:null};
+  state = {depth:0,seals:[],...checkpoint, cooldowns:remainingCooldowns||[0,0,0,0], ...fields, seen:new Set(seen), path:[], mark:null};
+  if(!state.entities.some(e=>e.type==='landing'))state.entities.push(...stairsForRoom());
   deck = remaining;
   revealNearby(); hud(); draw();
   if (victory) { win(); return; }
@@ -824,13 +914,13 @@ function resumeStage() {
 
 function startStage(data) {
   const {level, floor, bag, gems, potions, scrolls, equipped} = data;
-  checkpoint = {level, floor, equipped, bag:[...bag], gems:[...gems], potions, scrolls};
-  state = {...checkpoint, bag:[...bag], gems:[...gems], health:16, cooldowns:[0,0,0,0], path:[]};
+  checkpoint = {level, floor, difficulty:data.difficulty??0, equipped, bag:[...bag], gems:[...gems], potions, scrolls};
+  state = {depth:0,seals:[],...checkpoint, bag:[...bag], gems:[...gems], health:16, cooldowns:[0,0,0,0], path:[]};
   savedScene = null;
   newFloor(); saveProgress();
 }
 function hud(){
-  $('floor').textContent=world().name+' · Fase '+stage()+'/22';
+  $('floor').textContent=world().name+' · '+stage()+'/22 · '+deckNames[state.depth];
   refreshBelt();
   $('vital').value=state.health;
   $('health').textContent='♥ '+state.health+'/16';
@@ -839,7 +929,8 @@ function hud(){
   $('waitTurn').textContent=canPrepare?'Preparar golpe':'Esperar';
   $('waitTurn').title='Gaste um turno. Se um guardião se aproximar até você, seu primeiro golpe ganha +2.';
   $('progress').textContent='Guardiões '+foes.filter(e=>e.done).length+'/'+foes.length;
-  $('guide').textContent = !state.bag.some(Boolean) ? 'Buscar arma' : complete() ? (isBoss() ? 'Ir ao chefe' : 'Ir à saída') : 'Ir ao guardião';
+  $('progress').textContent+=state.depth?' · '+(state.entities[0].claimed?'Selo recolhido':'Busque o selo'):state.difficulty?' · Selos '+Math.min(state.difficulty,state.seals.length)+'/'+state.difficulty:'';
+  $('progress').title=difficultyNames[state.difficulty];
   $('heal').textContent='Poção ('+state.potions+')';$('heal').disabled=state.health>=16||state.potions<1;
   $('reveal').textContent='Mapa ('+state.scrolls+')';$('reveal').disabled=!state.scrolls||state.seen.size===cols*rows;
 }
@@ -853,6 +944,7 @@ function loot(ent){
   if(state.bag[k]){state.bag[k]=Math.min(10,state.bag[k]+state.gems[k]);state.gems[k]=0;}
   state.equipped=held>=0?held:heldKind();
   reward(previousLevel && state.bag[k]>previousLevel?'upgrade':'loot',ent,gear[k].color);
+  burst(previousLevel && state.bag[k]>previousLevel?'firework-burst':'treasure-chest-open',ent);
   ent.done=true;if(state.bag[k]===10)unlockFeat(2);effect('coin');
   status(state.bag[k]?gear[k].name+' no baú · nível '+state.bag[k]:'Fragmento de '+gear[k].element+' guardado no baú.');
   hud();draw();saveProgress();
@@ -860,9 +952,25 @@ function loot(ent){
 function interact(){
   const ent=state.entities.find(e=>!e.done&&same(e,state.hero));
   if(!ent)return;
+  if(ent.type==='landing'){
+    const origin=state.depth;
+    crossStairs(state.floor,origin+ent.delta,e=>e.type==='landing' && e.delta===-ent.delta);
+    return;
+  }
+  if(ent.type==='previous'){
+    crossStairs(state.floor-1,0,e=>e.type==='stairs');return;
+  }
   if(ent.type==='stairs'){
     if(!complete()){status('Encontre os guardiões antes de atravessar.');return;}
-    if(isBoss()){encounter(ent);return;}
+    if(state.depth){
+      const parent=chambers[sceneKey(state.floor,0)];
+      if(parent && !parent.seals.includes(state.depth))parent.seals.push(state.depth);
+      ent.claimed=true;hud();burst('key-unlock',ent);status('Selo recolhido! Volte pela escada de chegada.');saveProgress();return;
+    }
+    if(missingSeals()){
+      status((missingSeals()===1?'Falta um selo.':'Faltam dois selos.')+' Explore as escadas do subsolo e da torre.');return;
+    }
+    if(isBoss() && !ent.cleared){encounter(ent);return;}
     win();return;
   }
   if(ent.type==='guardian'){encounter(ent);return;}
@@ -882,9 +990,13 @@ function encounter(ent,item=false){
   active=ent;
   fight={item,boss:ent.type==='stairs',turn:ent.round||1,hp:ent.hp??ent.maxHP??0,ready:false,locked:false,burn:ent.burn||0,primed:!!ent.primed};
   if(!item && !state.bag.some(Boolean)){
-    fight=null;active=null;stopRoute();status('Pegue primeiro a arma colorida ao lado da entrada. Toque em Guiar para encontrá-la.');return;
+    fight=null;active=null;stopRoute();status('Pegue primeiro a arma colorida ao lado da entrada. Toque na arma para se aproximar.');return;
   }
   stopRoute();state.mark=ent;
+  if(!reducedMotion.matches && !item){
+    for(const name of [...biomeEffects[worldIndex()].slice(1),'energy-bullet-impact',...weaponEffects.filter((_,k)=>state.bag[k])])atlas(name);
+  }
+  if(fight.boss)burst('summon-circle',ent,2.1,950);
   $('encounter').textContent=item?'Guardar no baú':fight.boss?(stage()===11?'Eco de '+world().boss:world().boss):world().foe;
   $('feedback').textContent='';
   main.classList.add('engaged');
@@ -899,9 +1011,9 @@ function life(){
 function enemyIntent(){
   const cycle=(fight.turn-1+worldIndex())%3;
   const bossBonus=fight.boss?(fight.hp<=active.maxHP/2?2:1):0;
-  if(cycle===1)return {name:'Golpe carregado',damage:4+bossBonus};
+  if(cycle===1)return {name:'Golpe carregado',damage:4+bossBonus+state.difficulty};
   if(cycle===2)return {name:'Recuperando o fôlego',damage:0};
-  return {name:'Golpe rápido',damage:2+bossBonus};
+  return {name:'Golpe rápido',damage:2+bossBonus+state.difficulty};
 }
 function beginTurn(){
   const item=fight.item;
@@ -961,6 +1073,7 @@ function selectLetter(letter,button){
     return;
   }
   unlockFeat(0);
+  burst('magic-circle-cast',state.hero);
   reward('letter',state.hero,'#ffe5a1',letter);
   fight.ready=true;
   $('spell').hidden=true;
@@ -1013,6 +1126,7 @@ function attack(k){
   const distant=distance(state.hero,active)>1;
   const parry=k===-2;
   if(parry && intent.damage<4)return;
+  if(parry)fight.combo=0;
   fight.locked=true;
   $('escape').disabled=true;$('attacks').replaceChildren();
   const lv=state.bag[k]||0;
@@ -1028,36 +1142,80 @@ function attack(k){
   $('turn').textContent='Turno '+fight.turn+' · Seu ataque';
   $('feedback').textContent=parry?'Você aparou! +2 de dano no próximo ataque.':(k<0?'Impacto!':gear[k].tip)+' Dano: '+damage+'.';
   mapEffect(state.hero,parry?state.hero:active,k,damage,hpBefore);
-  if(lv===10){main.style.setProperty('--magic',gear[k].color);main.classList.add('supreme');}
+  burst(parry?'shield-parry':weaponEffects[k]||'energy-bullet-impact',parry?state.hero:active,1.65,420);
+  if(k>=0)burst(conditionEffects[k],k===3?state.hero:active,.95,650,120);
+  if(!parry && (fight.combo=(fight.combo||0)+1)%3===0)burst('combo-counter',state.hero,1.1,620);
+  if(lv===10){burst(supremeEffects[k],active,Math.max(canvas.clientWidth,canvas.clientHeight)/tile,850);main.style.setProperty('--magic',gear[k].color);main.classList.add('supreme');}
   effect('spell');
   timer=setTimeout(()=>{
     main.classList.remove('supreme');
-    if(!fight.hp){const boss=fight.boss;reward('release',active,worldMotes[worldIndex()][1]);active.done=true;leave();if(boss)win();else status('Guardião libertado! Continue explorando.');return;}
-    const hit=distant||parry||k===1||k===3?0:k===2?Math.min(1,intent.damage):intent.damage;
+    if(!fight.hp){
+      const boss=fight.boss;
+      reward('release',active,worldMotes[worldIndex()][1]);
+      burst('soul-release',active,1.7,730);
+      if(boss)active.cleared=true;
+      else active.done=true;
+      leave();
+      if(boss)win();
+      else{
+        if(complete() && (state.depth || !missingSeals()))burst('key-unlock',state.hero);
+        status('Guardião libertado! Continue explorando.');
+      }
+      return;
+    }
+    const rangedBoss=distant && fight.boss;
+    const hit=(distant && !rangedBoss)||parry||k===1||k===3?0:k===2?Math.min(1,intent.damage):intent.damage;
     $('turn').textContent='Turno '+fight.turn+' · Vez do oponente';
-    if(!distant && intent.damage>0)mapEffect(active,state.hero,-3,hit);
-    state.health=Math.max(0,state.health-hit);life();hud();
-    if(distant){
+    if((!distant || rangedBoss) && intent.damage>0 && k!==1){
+      mapEffect(active,state.hero,-3,hit);
+      burst(biomeEffects[worldIndex()][intent.name==='Golpe carregado'?2:1],state.hero,1.45,480);
+    }
+    if(distant && !rangedBoss){
       fight.turn++;
       Object.assign(active,{round:fight.turn,burn:fight.burn,primed:fight.primed});
       const tracks=new Map();
+      const foe=active;
       if(k!==1)enemyTurn(false,tracks);
       leave();animateStep(state.hero,tracks);
-      status(k===1?'O raio interrompeu a aproximação.':'O guardião avançou após o golpe.');
+      if(distance(foe,state.hero)===1 && cornerOpen(foe,state.hero)){encounter(foe);saveProgress();}
+      else status(k===1?'O raio interrompeu a aproximação.':tracks.has(foe)?'O guardião avançou após o golpe.':'O guardião observa a passagem.');
       return;
     }
-    $('feedback').textContent=hit?'O guardião tirou '+hit+' de vida.':intent.damage===0?'O guardião recuperou o fôlego.':parry?'Defesa certeira! Seu próximo golpe está preparado.':'O poder impediu o contra-ataque!';
     timer=setTimeout(()=>{
-      if(!state.health){const saved=checkpoint;leave();startStage(saved);status('Luma trouxe você de volta ao início da fase.');return;}
-      fight.turn++;Object.assign(active,{round:fight.turn,burn:fight.burn,primed:fight.primed});fight.locked=false;beginTurn();saveProgress();
-    },380);
+      state.health=Math.max(0,state.health-hit);life();hud();
+      $('feedback').textContent=hit?$('encounter').textContent+' contra-atacou! Você perdeu '+hit+' de vida.':intent.damage===0?'O guardião recuperou o fôlego.':parry?'Defesa certeira! Seu próximo golpe está preparado.':'O poder impediu o contra-ataque!';
+      timer=setTimeout(()=>{
+        if(!state.health){
+          if(state.difficulty===2)Object.assign(active,{hp:active.maxHP,round:1,burn:0,primed:false});
+          leave();state.health=16;state.hero={x:2,y:2};state.cooldowns.fill(0);
+          revealNearby();hud();burst('blink-teleport',state.hero);draw();saveProgress();
+          status('Luma levou você de volta à entrada deste andar.');return;
+        }
+        fight.turn++;
+        Object.assign(active,{round:fight.turn,burn:fight.burn,primed:fight.primed});
+        fight.locked=false;beginTurn();saveProgress();
+      },360);
+    },130);
   },410);
 }
 function leave(){cancelAnimationFrame(effectFrame);impactEffect=null;clearTimeout(timer);main.classList.remove('engaged','supreme');document.querySelector('.actions').inert=false;close($('combat'));fight=null;active=null;hud();draw();saveProgress();}
 $('escape').onclick=()=>{if(!fight?.locked)leave();};
+function victoryFx(){
+  const c=$('chapter-fx'),context=c.getContext('2d'),start=performance.now(),name='quest-complete-banner';
+  const image=atlas(name);
+  function paint(now){
+    if(!$('victory').open)return;
+    const frame=reducedMotion.matches?Math.floor(fxLengths[name]/2):Math.min(fxLengths[name]-1,Math.floor((now-start)*.03));
+    context.clearRect(0,0,c.width,c.height);
+    spriteFrame(context,name,frame,c.width/2,c.height/2,120,1);
+    if(!image.complete || (!reducedMotion.matches && frame<fxLengths[name]-1))requestAnimationFrame(paint);
+  }
+  requestAnimationFrame(paint);
+}
 function win(){
   if(isBoss())unlockFeat(1);
   if(state.floor===lastStage)unlockFeat(3);
+  victoryFx();
   $('victory-title').textContent=state.floor===lastStage?'O livro voltou a brilhar!':stage()===22?'Mundo restaurado!':isBoss()?'O selo se abriu!':'Fase concluída!';
   $('victory-word').textContent=stage()===22?world().ending:isBoss()?'A primeira metade da página voltou ao livro. '+world().story:'Luma marcou o caminho para a próxima fase.';
   $('next').textContent=state.floor===lastStage?'Voltar ao início':'Próxima fase';show($('victory'));saveProgress();effect('book');speak($('victory-word').textContent);
@@ -1065,7 +1223,7 @@ function win(){
 $('next').onclick=()=>{
   close($('victory'));
   if(state.floor===lastStage){state=null;checkpoint=null;try{localStorage.removeItem(saveKey);}catch{}menu();return;}
-  startStage({...state,floor:state.floor+1});
+  crossStairs(state.floor+1,0,e=>e.type==='previous');
 };
 $('bag').onclick=()=>{
   $('lootList').replaceChildren();
@@ -1082,14 +1240,8 @@ $('bag').onclick=()=>{
   show($('chest'));
 };
 $('closeBag').onclick=()=>close($('chest'));
-$('guide').onclick=()=>{
-  const target=(!state.bag.some(Boolean)&&state.entities.find(e=>!e.done&&e.type==='relic'))||state.entities.find(e=>!e.done&&e.type==='guardian')||state.entities[0];
-  state.mark=target;
-  if(target.type==='guardian' && distance(target,state.hero)<=1 && cornerOpen(target,state.hero)){encounter(target);saveProgress();return;}
-  walk(pathTo(target));
-};
-$('heal').onclick=()=>{if(state.potions&&state.health<16){state.potions--;reward('heal',state.hero,'#a4efb0');state.health=16;hud();saveProgress();tone([390,520]);}};
-$('reveal').onclick=()=>{if(!state.scrolls)return;reward('reveal',state.hero,'#fae5ac');state.scrolls--;for(let i=0;i<rows*cols;i++)state.seen.add(i);hud();draw();saveProgress();};
+$('heal').onclick=()=>{if(state.potions&&state.health<16){state.potions--;burst('mana-potion-drink',state.hero);reward('heal',state.hero,'#a4efb0');state.health=16;hud();saveProgress();tone([390,520]);}};
+$('reveal').onclick=()=>{if(!state.scrolls)return;burst('crystal-ball-vision',state.hero,2.4);reward('reveal',state.hero,'#fae5ac');state.scrolls--;for(let i=0;i<rows*cols;i++)state.seen.add(i);hud();draw();saveProgress();};
 $('zoom').onclick=()=>{zoomed=!zoomed;$('zoom').textContent=zoomed?'Zoom −':'Zoom +';draw();};
 $('audio').onclick=()=>{audio=!audio;$('audio').textContent=audio?'Som ligado':'Som desligado';if(!audio){window.speechSynthesis?.cancel();Object.values(sounds).forEach(s=>s.pause());}};
 let touch;
@@ -1105,6 +1257,7 @@ canvas.addEventListener('pointerup',e=>{
     step({x:state.hero.x+sx,y:state.hero.y+sy});return;
   }
   const r=canvas.getBoundingClientRect();const x=Math.floor((e.clientX-r.left-ox)/tile),y=Math.floor((e.clientY-r.top-oy)/tile);
+  if(same(state.hero,{x,y}) && !fight){interact();return;}
   if(fight){
     if(active.x===x && active.y===y && fight.ready && !fight.item)attack(-1);
     return;
@@ -1167,9 +1320,17 @@ $('play').onclick=()=>{
   if(frameId){cancelAnimationFrame(frameId);frameId=0;$('play').textContent='Assistir';}
   else{lastFrame=0;frameId=requestAnimationFrame(playIllustrations);$('play').textContent='Pausar';}
 };
+const difficultyHelp=[
+  'Menos guardiões. Visitar o subsolo e a torre é opcional.',
+  'Guardiões mais fortes. Encontre um selo no subsolo ou na torre para avançar.',
+  'Mais guardiões e golpes mais fortes. Recupere os dois selos. Se cair, seu oponente também recupera a vida.'
+];
+function describeDifficulty(){$('difficultyHelp').textContent=difficultyHelp[Number($('difficulty').value)];}
+$('difficulty').onchange=describeDifficulty;
+describeDifficulty();
 function startAdventure(){
   deck=[];
-  startStage({level:chosenLevel,floor:1,bag:[0,0,0,0],gems:[0,0,0,0],potions:1,scrolls:1});
+  chambers={};startStage({difficulty:Number($('difficulty').value),level:chosenLevel,floor:1,bag:[0,0,0,0],gems:[0,0,0,0],potions:1,scrolls:1});
 }
 function finishOpening(){
   if(!$('opening').open)return;
