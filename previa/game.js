@@ -195,7 +195,7 @@ function newFloor() {
   for(const foe of guardians())foe.maxHP+=state.difficulty*2+Math.abs(state.depth);
   state.entities.push(...stairsForRoom());
   state.entities.push({type:'gem',kind},{type:'gem',kind},{type:'relic',kind:(kind+1)%4},{type:'potion'},{type:'scroll'});
-  state.entities.push({type:'comida'},{type:(state.floor+Math.abs(state.depth))%2?'armadura':'anel'});
+  state.entities.push({type:'comida'},(state.floor+Math.abs(state.depth))%2?{type:'armadura'}:{type:'anel',tipoAnel:sortearAnel()});
   for(const ent of state.entities.filter(e=>e.x===undefined)){
     let spot=spots.pop(); if(same(spot,centers[5]))spot=spots.pop();Object.assign(ent,spot);
   }
@@ -293,7 +293,7 @@ function enemyTurn(waiting, tracks) {
       if(adjacent || bossAttack){
         const intent=intentFor(foe,foe.round||1,foe.hp??foe.maxHP);
         foe.round=(foe.round||1)+1;
-        const damage=Math.max(0,intent.damage-Number(provisoes().protecao));
+        const damage=danoRecebido(intent.damage);
         const name=foe===boss?world().boss:world().foe;
         if(intent.damage)mapEffect(foe,state.hero,-3,damage);
         state.health=Math.max(0,state.health-damage);
@@ -749,7 +749,7 @@ function draw() {
     if((ent.type==='guardian'||(ent.type==='stairs' && isBoss() && !ent.cleared)) && state.visible.has(id(ent.x,ent.y))){
       healthBars.push({ent,px,py});
     }
-    if ((aim!==null && ent.type==='guardian' && inReach(aim,ent)) || state.mark === ent || (fight && ent===active)) {
+    if ((Number.isInteger(aim??state.armaAzul) && ent.type==='guardian' && inReach(aim??state.armaAzul,ent)) || state.mark === ent || (fight && ent===active)) {
       ctx.strokeStyle = '#ffcd80';
       ctx.lineWidth = 2;
       ctx.strokeRect(px+2,py+2,tile-4,tile-4);
@@ -897,13 +897,68 @@ function inReach(k,foe){
   if(d<=1)return cornerOpen(state.hero,foe);
   return k>=0 && d<=reaches[k] && state.visible.has(id(foe.x,foe.y)) && clearLine(foe.x,foe.y);
 }
+function pintarArmaAzul(){
+  document.querySelectorAll('button[data-arma]').forEach(botao=>{
+    const k=Number(botao.dataset.arma);
+    const azul=state.armaAzul===k;
+    botao.classList.toggle('arma-azul',azul);
+    if(botao.closest('#belt'))botao.setAttribute('aria-pressed',String(azul||aim===k));
+  });
+}
+function prepararPorPressao(botao,k,aoTocar){
+  botao.dataset.arma=k;
+  let timer,origem,ignorarClique=false;
+  const cancelar=()=>{clearTimeout(timer);origem=null;botao.classList.remove('preparando');};
+  botao.oncontextmenu=e=>e.preventDefault();
+  botao.onpointerdown=e=>{
+    if(!e.isPrimary || e.button!==0 || fight?.locked || botao.disabled)return;
+    stopRoute();cancelar();ignorarClique=false;
+    origem={x:e.clientX,y:e.clientY};
+    botao.setPointerCapture(e.pointerId);
+    botao.classList.add('preparando');
+    timer=setTimeout(()=>{
+      if(!botao.isConnected || main.inert || document.hidden || botao.disabled || fight?.locked){cancelar();return;}
+      ignorarClique=true;cancelar();
+      aim=null;setExamine(false);state.armaAzul=k;state.equipped=k;
+      if(fight)fight.armaPendente=null;
+      pintarArmaAzul();
+      const aviso=gear[k].name+' preparada. Toque em um inimigo.';
+      if(fight)$('feedback').textContent=aviso;else status(aviso);
+      saveProgress();draw();
+    },4000);
+  };
+  botao.onpointermove=e=>{
+    if(origem && Math.hypot(e.clientX-origem.x,e.clientY-origem.y)>12){ignorarClique=true;cancelar();}
+  };
+  botao.onpointerup=botao.onlostpointercapture=cancelar;
+  botao.onpointercancel=()=>{ignorarClique=true;cancelar();};
+  botao.onclick=e=>{
+    if(ignorarClique && e.detail!==0){ignorarClique=false;return;}
+    aoTocar();
+  };
+}
+function mirarNoInimigo(foe,k){
+  if(fight?.locked || fight?.item)return;
+  const aviso=texto=>{if(fight)$('feedback').textContent=texto;else status(texto);};
+  if(!inReach(k,foe)){aviso('Alvo fora de alcance. Aproxime-se até ter uma linha de visão livre.');return;}
+  if(k>=0 && state.cooldowns[k]>0){aviso('Arma em recarga. Espere ou escolha outra arma.');return;}
+  if(!fight)encounter(foe);
+  if(!fight)return;
+  aim=null;
+  if(fight.ready)attack(k);
+  else{
+    fight.armaPendente=k;
+    $('feedback').textContent='Toque na letra para atacar com '+(gear[k]?.name||'um golpe simples')+'.';
+    saveProgress();
+  }
+}
 function refreshBelt(){
   const belt=$('belt');
   belt.replaceChildren();
   state.bag.forEach((lv,k)=>{
     if(!lv)return;
     const b=document.createElement('button');
-    b.title=gear[k].name+' · Nível '+lv+' · Alcance '+reaches[k];
+    b.title=gear[k].name+' · Nível '+lv+' · Alcance '+reaches[k]+'. Segure por 4 segundos para preparar.';
     if (state.cooldowns[k]) {
       b.disabled=true;
       b.title+=' · recarga de '+state.cooldowns[k]+' turno(s)';
@@ -911,17 +966,18 @@ function refreshBelt(){
     }
     b.setAttribute('aria-label',b.title);b.setAttribute('aria-pressed',String(aim===k));
     b.append(weaponIcon(k,lv));
-    b.onclick=()=>{
-      setExamine(false);
+    prepararPorPressao(b,k,()=>{
+      if(fight)return;
+      state.armaAzul=null;setExamine(false);
       state.equipped=k;
       aim=aim===k?null:k;
       saveProgress();
       status(aim===null?'Mira cancelada.':gear[k].name+' · Toque em um guardião a até '+reaches[k]+(reaches[k]===1?' casa.':' casas.'));
       refreshBelt();draw();
-    };
+    });
     belt.append(b);
   });
-  belt.hidden=!belt.childElementCount;
+  belt.hidden=!belt.childElementCount;pintarArmaAzul();
 }
 const saveKey=preview ? 'pixel-luma-previa-campanha-v1' : 'pixel-luma-campanha-v1';
 let checkpoint, savedScene;
@@ -940,14 +996,14 @@ function saveProgress() {
   if (!checkpoint || !state || fight?.locked) return;
   const {grid, hero, entities, word, icon, clue, health, bag, gems, potions, scrolls} = state;
   const scene = {doors:state.doors,keys:state.keys,retreating:!!state.retreating,provisoes:state.provisoes,estudos:state.estudos,depth:state.depth,seals:state.seals,grid, hero, entities, word, icon, clue, health, bag, gems, potions, scrolls,
-    equipped:heldKind(), facing:state.facing, cooldowns:state.cooldowns, seen:[...state.seen], deck, victory:$('victory').open,
+    armaAzul:state.armaAzul,armaPendente:fight?.armaPendente,equipped:heldKind(), facing:state.facing, cooldowns:state.cooldowns, seen:[...state.seen], deck, victory:$('victory').open,
     opponent:fight ? entities.indexOf(active) : -1, ready:fight?.ready || false};
   try { localStorage.setItem(saveKey, JSON.stringify({...checkpoint, chambers, scene})); } catch {}
 }
 
 function resumeStage() {
   if (!savedScene) { startStage(checkpoint); return; }
-  const {seen, victory, opponent, ready, deck:remaining, ...fields} = savedScene;
+  const {seen, victory, opponent, ready, armaPendente, deck:remaining, ...fields} = savedScene;
   savedScene = null;
   const previousFoe=fields.entities?.[opponent];
   const remainingCooldowns=previousFoe?.cool?.map(available=>Math.max(0,available-(previousFoe.round||1)));
@@ -960,6 +1016,7 @@ function resumeStage() {
   if (opponent >= 0) {
     const ent = state.entities[opponent];
     encounter(ent, (['relic','gem','potion','scroll'].includes(ent.type)||!!suprimentos[ent.type]));
+    if(fight && !fight.item && Number.isInteger(armaPendente))fight.armaPendente=armaPendente;
     if (ready && fight && !fight.item) {
       fight.ready = true; $('spell').hidden = true; renderAttacks();
     }
@@ -1002,7 +1059,7 @@ function loot(ent){
   reward(previousLevel && state.bag[k]>previousLevel?'upgrade':'loot',ent,gear[k].color);
   burst(previousLevel && state.bag[k]>previousLevel?'firework-burst':'treasure-chest-open',ent);
   ent.done=true;if(state.bag[k]===10)unlockFeat(2);effect('coin');
-  status(state.bag[k]?gear[k].name+' no baú · nível '+state.bag[k]:'Fragmento de '+gear[k].element+' guardado no baú.');
+  status(state.bag[k]?gear[k].name+' no baú · nível '+state.bag[k]+(!previousLevel?' · Segure o ícone por 4 segundos para preparar.':''):'Fragmento de '+gear[k].element+' guardado no baú.');
   hud();draw();saveProgress();
 }
 function interact(){
@@ -1040,10 +1097,12 @@ function collectTreasure(ent){
   if(ent.type==='gem'||ent.type==='relic'){loot(ent);return;}
   ent.done=true;
   if(suprimentos[ent.type]){
-    const p=provisoes();p[ent.type]=ent.type==='comida'?p.comida+1:1;
+    const p=provisoes();
+    if(ent.type==='anel')p.aneis.push({tipo:ent.tipoAnel||'forca',identificado:false});
+    else p[ent.type]=ent.type==='comida'?p.comida+1:1;
   }else if(ent.type==='potion')state.potions++;else state.scrolls++;
   reward('loot',ent,ent.type==='potion'?'#ffaea1':'#ffdfa2');
-  effect('coin');hud();draw();status('Item recolhido!');saveProgress();
+  effect('coin');hud();draw();status(ent.type==='anel'?'Anel desconhecido guardado no baú.':'Item recolhido!');saveProgress();
 }
 function encounter(ent,item=false){
   setExamine(false);
@@ -1061,7 +1120,8 @@ function encounter(ent,item=false){
   $('encounter').textContent=item?'Guardar no baú':fight.boss?(stage()===11?'Eco de '+world().boss:world().boss):world().foe;
   $('feedback').textContent='';
   main.classList.add('engaged');
-  document.querySelector('.actions').inert=true;
+  document.querySelectorAll('.actions > button').forEach(b=>b.inert=true);
+  $('belt').inert=item;
   $('combat').show();
   beginTurn();draw();
 }
@@ -1153,6 +1213,9 @@ function selectLetter(letter,button){
   reward('letter',state.hero,'#ffe5a1',letter);
   fight.ready=true;
   $('spell').hidden=true;
+  if(Number.isInteger(fight.armaPendente)){
+    const k=fight.armaPendente;fight.armaPendente=null;renderAttacks();saveProgress();attack(k);return;
+  }
   $('feedback').textContent='Letra '+letter+'! Agora escolha seu ataque.';
   renderAttacks();
   saveProgress();
@@ -1187,13 +1250,13 @@ function renderAttacks(){
     const info=document.createElement('small');
     info.textContent=remaining ? 'Disponível em '+remaining+(remaining===1?' turno':' turnos') : gear[k].element+' · '+(2+lv+bonus)+' de dano';
     details.append(title,info);b.append(details);
-    b.disabled=remaining>0 || !inReach(k,active);b.onclick=()=>attack(k);box.append(b);
+    b.disabled=remaining>0 || !inReach(k,active);prepararPorPressao(b,k,()=>attack(k));box.append(b);
   });
   const brace=document.createElement('button');
   brace.textContent='Aparar · bloquear golpe forte';
   brace.disabled=enemyIntent().damage<4;
   brace.onclick=()=>attack(-2);
-  box.append(brace);
+  box.append(brace);pintarArmaAzul();
 }
 function attack(k){
   if(!fight?.ready||fight.locked||(k>=0&&(!state.bag[k]||state.cooldowns[k]>0)))return;
@@ -1243,7 +1306,7 @@ function attack(k){
     }
     const rangedBoss=distant && fight.boss;
     const incoming=(distant && !rangedBoss)||parry||k===1||k===3?0:k===2?Math.min(1,intent.damage):intent.damage;
-    const hit=Math.max(0,incoming-Number(provisoes().protecao));
+    const hit=danoRecebido(incoming);
     $('turn').textContent='Turno '+fight.turn+' · Vez do oponente';
     if((!distant || rangedBoss) && intent.damage>0 && k!==1){
       mapEffect(active,state.hero,-3,hit);
@@ -1300,7 +1363,7 @@ function retreatTo(point){
   }
   cameraCenter=null;disengage();step(next);
 }
-function leave(){cancelAnimationFrame(effectFrame);impactEffect=null;clearTimeout(timer);main.classList.remove('engaged','supreme');document.querySelector('.actions').inert=false;close($('combat'));fight=null;active=null;hud();draw();saveProgress();}
+function leave(){cancelAnimationFrame(effectFrame);impactEffect=null;clearTimeout(timer);main.classList.remove('engaged','supreme');document.querySelectorAll('.actions > button,#belt').forEach(b=>b.inert=false);close($('combat'));fight=null;active=null;hud();draw();saveProgress();}
 $('escape').onclick=disengage;
 function victoryFx(){
   const c=$('chapter-fx'),context=c.getContext('2d'),start=performance.now(),name='quest-complete-banner';
@@ -1329,7 +1392,7 @@ $('next').onclick=()=>{
 };
 $('bag').onclick=()=>{
   $('lootList').replaceChildren();
-  $('bagInfo').textContent=state.bag.some(Boolean)?'Fragmentos da mesma cor evoluem a arma até o nível 10.':'Baú vazio. Procure um objeto colorido no chão.';
+  $('bagInfo').textContent=state.bag.some(Boolean)?'Fragmentos da mesma cor evoluem a arma até o nível 10.':'Procure armas e objetos pelo andar.';
   if(state.difficulty>0)$('bagInfo').textContent+=' Saciedade '+provisoes().saciedade+'/60. Com fome, seus golpes perdem 1 de dano.';
   if(state.keys){
     const row=document.createElement('p');row.textContent='⚿ Chave de ferro · '+deckNames[state.depth]+' · Fase '+stage();
@@ -1343,7 +1406,7 @@ $('bag').onclick=()=>{
     details.append(g.name+(state.bag[i]===10?' suprema':''),caption);
     row.append(card(4+i),details);
     if(state.bag[i])row.append(botaoDaMochila(heldKind()===i?'Em punho':'Empunhar',()=>{
-      state.equipped=i;aim=null;turnoDaMochila(g.name+' em punho.');
+      state.equipped=i;state.armaAzul=null;aim=null;turnoDaMochila(g.name+' em punho.');
     },heldKind()===i));
     $('lootList').append(row);
   });
@@ -1384,7 +1447,10 @@ canvas.addEventListener('pointerup',e=>{
   const r=canvas.getBoundingClientRect();const x=Math.floor((e.clientX-r.left-ox)/tile),y=Math.floor((e.clientY-r.top-oy)/tile);
   if(same(state.hero,{x,y}) && !fight){cameraCenter=null;interact();draw();return;}
   if(fight){
-    if(active.x===x && active.y===y){if(fight.ready && !fight.item)attack(-1);}
+    if(active.x===x && active.y===y){
+      if(Number.isInteger(state.armaAzul))mirarNoInimigo(active,state.armaAzul);
+      else if(fight.ready && !fight.item)attack(-1);
+    }
     else retreatTo({x,y});
     return;
   }
@@ -1392,14 +1458,12 @@ canvas.addEventListener('pointerup',e=>{
   if (!state.grid[y]?.[x] || !state.seen.has(id(x,y))) {
     status('Toque no piso explorado para andar. Arraste o mapa para olhar ao redor.');draw();return;
   }
-  const foe=guardians().find(e=>same(e,{x,y}));
-  if(aim!==null && foe){
-    const k=aim;
-    if(!inReach(k,foe)){status('Alvo fora de alcance. Aproxime-se até ter uma linha de visão livre.');return;}
-    if(state.cooldowns[k]>0){status('Arma em recarga. Escolha outra ou aproxime-se.');return;}
-    aim=null;encounter(foe);saveProgress();
-    if(fight?.ready)attack(k);
-    return;
+  const boss=state.entities[0];
+  const foe=guardians().find(e=>same(e,{x,y})) ||
+    (isBoss() && !boss.cleared && complete() && !missingSeals() && same(boss,{x,y})?boss:null);
+  const selecionada=aim??state.armaAzul;
+  if(Number.isInteger(selecionada) && foe){
+    mirarNoInimigo(foe,selecionada);return;
   }
   if(foe && distance(foe,state.hero)<=1 && cornerOpen(foe,state.hero)){
     encounter(foe);saveProgress();return;
