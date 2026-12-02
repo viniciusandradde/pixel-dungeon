@@ -98,7 +98,7 @@ function crossStairs(floor,depth,arrival){
   const ms=reducedMotion.matches?0:260;
   setTimeout(()=>{
     stashRoom();
-    state.floor=floor;state.depth=depth;
+    state.floor=floor;state.depth=depth;state.retreating=false;
     const room=chambers[sceneKey(floor,depth)];
     bursts=[];rewards=[];motion=null;state.mark=null;aim=null;
     if(room){
@@ -119,7 +119,7 @@ function crossStairs(floor,depth,arrival){
   },ms);
 }
 function newFloor() {
-  bursts=[];state.seals=[];rewards=[];
+  bursts=[];state.seals=[];state.retreating=false;rewards=[];
   motion = null;
   aim=null;setExamine(false);
 
@@ -274,10 +274,31 @@ function guardians() {
 
 function enemyTurn(waiting, tracks) {
   const armed=state.bag.some(Boolean);
-  for (const foe of guardians()) {
+  const foes=guardians();
+  const boss=state.entities[0];
+  if(state.retreating && isBoss() && boss.alerted && !boss.cleared)foes.push(boss);
+  let pursued=false;
+  for (const foe of foes) {
     if (!state.visible.has(id(foe.x,foe.y))) continue;
     const initialDistance=distance(foe,state.hero);
-    if (initialDistance>(armed?1:2) || (armed && initialDistance===1 && !cornerOpen(foe,state.hero))) {
+    const adjacent=initialDistance===1 && cornerOpen(foe,state.hero);
+    if(state.retreating){
+      pursued=true;stopRoute();
+      const bossAttack=foe===boss && initialDistance<=3 && clearLine(foe.x,foe.y);
+      if(adjacent || bossAttack){
+        const intent=intentFor(foe,foe.round||1,foe.hp??foe.maxHP);
+        foe.round=(foe.round||1)+1;
+        const damage=Math.max(0,intent.damage-Number(provisoes().protecao));
+        const name=foe===boss?world().boss:world().foe;
+        if(intent.damage)mapEffect(foe,state.hero,-3,damage);
+        state.health=Math.max(0,state.health-damage);
+        status(name+(damage?' alcançou você. −'+damage+' de vida.':intent.damage?' atingiu sua proteção.':' recuperou o fôlego.'));
+        if(!state.health){returnToEntrance(foe);return false;}
+        continue;
+      }
+      if(foe===boss)continue;
+    }
+    if (initialDistance>(armed?1:2) || (armed && initialDistance===1 && !adjacent)) {
       // Keep the first weapon accessible. Armed heroes can be followed across loose loot.
       const occupied = new Set(state.entities.filter(e=>!e.done && e!==foe &&
         (!armed || ['guardian','stairs','previous','landing'].includes(e.type))).map(e=>id(e.x,e.y)));
@@ -288,7 +309,7 @@ function enemyTurn(waiting, tracks) {
         Object.assign(foe,next);
       }
     }
-    if (!fight && armed && distance(foe,state.hero)===1 && cornerOpen(foe,state.hero)) {
+    if (!state.retreating && !fight && armed && distance(foe,state.hero)===1 && cornerOpen(foe,state.hero)) {
       stopRoute(); state.mark=foe;
       encounter(foe);
       if (waiting && fight && initialDistance>1) {
@@ -300,6 +321,7 @@ function enemyTurn(waiting, tracks) {
       return;
     }
   }
+  if(state.retreating && !pursued)state.retreating=false;
 }
 
 function animateStep(heroFrom, tracks) {
@@ -328,9 +350,15 @@ function step(point) {
   leadingFoot*=-1;
   state.hero=point;
   revealNearby();
-  interact();
   const tracks=new Map();
-  if(!fight && !main.inert && !travelling)enemyTurn(false,tracks);
+  const passage=state.entities.some(e=>['landing','previous','stairs'].includes(e.type) && same(e,point));
+  if(state.retreating && !passage){
+    // Resolve the world's turn before pausing at an item question.
+    if(enemyTurn(false,tracks)!==false)interact();
+  }else{
+    interact();
+    if(!fight && !main.inert && !travelling)enemyTurn(false,tracks);
+  }
   hud();
   animateStep(from,tracks);
   saveProgress();
@@ -891,7 +919,7 @@ try {
 function saveProgress() {
   if (!checkpoint || !state || fight?.locked) return;
   const {grid, hero, entities, word, icon, clue, health, bag, gems, potions, scrolls} = state;
-  const scene = {provisoes:state.provisoes,estudos:state.estudos,depth:state.depth,seals:state.seals,grid, hero, entities, word, icon, clue, health, bag, gems, potions, scrolls,
+  const scene = {retreating:!!state.retreating,provisoes:state.provisoes,estudos:state.estudos,depth:state.depth,seals:state.seals,grid, hero, entities, word, icon, clue, health, bag, gems, potions, scrolls,
     equipped:heldKind(), facing:state.facing, cooldowns:state.cooldowns, seen:[...state.seen], deck, victory:$('victory').open,
     opponent:fight ? entities.indexOf(active) : -1, ready:fight?.ready || false};
   try { localStorage.setItem(saveKey, JSON.stringify({...checkpoint, chambers, scene})); } catch {}
@@ -1000,6 +1028,7 @@ function encounter(ent,item=false){
   if(!item && !state.bag.some(Boolean)){
     fight=null;active=null;stopRoute();status('Pegue primeiro a arma colorida ao lado da entrada. Toque na arma para se aproximar.');return;
   }
+  if(!item){state.retreating=false;if(fight.boss)ent.alerted=true;}
   stopRoute();state.mark=ent;
   if(!reducedMotion.matches && !item){
     for(const name of [...biomeEffects[worldIndex()].slice(1),'energy-bullet-impact',...weaponEffects.filter((_,k)=>state.bag[k])])atlas(name);
@@ -1016,9 +1045,10 @@ function life(){
   $('heroHP').max=16;$('heroHP').value=state.health;$('heroLife').textContent=state.health+'/16';
   $('foeHP').max=active.maxHP||1;$('foeHP').value=fight.hp;$('enemyLife').textContent=fight.hp+'/'+active.maxHP;
 }
-function enemyIntent(){
-  const cycle=(fight.turn-1+worldIndex())%3;
-  const bossBonus=fight.boss?(fight.hp<=active.maxHP/2?2:1):0;
+function enemyIntent(){return intentFor(active,fight.turn,fight.hp);}
+function intentFor(foe,round,hp){
+  const cycle=(round-1+worldIndex())%3;
+  const bossBonus=foe.type==='stairs'?(hp<=foe.maxHP/2?2:1):0;
   if(cycle===1)return {name:'Golpe carregado',damage:4+bossBonus+state.difficulty};
   if(cycle===2)return {name:'Recuperando o fôlego',damage:0};
   return {name:'Golpe rápido',damage:2+bossBonus+state.difficulty};
@@ -1038,6 +1068,8 @@ function beginTurn(){
     $('intent').classList.toggle('heavy',intent.damage>=4);
   }
   $('escape').disabled=false;
+  $('escape').textContent=item?'Deixar tesouro':'Recuar';
+  $('escape').title=item?'Voltar ao mapa':'Escolha no mapa o próximo passo.';
   $('spell').hidden=fight.ready||investigar;
   $('entry').value='';
   if(investigar){
@@ -1207,10 +1239,7 @@ function attack(k){
       $('feedback').textContent=hit?$('encounter').textContent+' contra-atacou! Você perdeu '+hit+' de vida.':intent.damage===0?'O guardião recuperou o fôlego.':parry?'Defesa certeira! Seu próximo golpe está preparado.':'O poder impediu o contra-ataque!';
       timer=setTimeout(()=>{
         if(!state.health){
-          if(state.difficulty===2)Object.assign(active,{hp:active.maxHP,round:1,burn:0,primed:false});
-          leave();state.health=16;state.hero={x:2,y:2};state.cooldowns.fill(0);
-          revealNearby();hud();burst('blink-teleport',state.hero);draw();saveProgress();
-          status('Luma levou você de volta à entrada deste andar.');return;
+          const opponent=active;leave();returnToEntrance(opponent);return;
         }
         fight.turn++;
         Object.assign(active,{round:fight.turn,burn:fight.burn,primed:fight.primed});
@@ -1219,8 +1248,29 @@ function attack(k){
     },130);
   },410);
 }
+function returnToEntrance(opponent){
+  if(state.difficulty===2)Object.assign(opponent,{hp:opponent.maxHP,round:1,burn:0,primed:false});
+  state.retreating=false;state.mark=null;state.health=16;state.hero={x:2,y:2};state.cooldowns.fill(0);
+  revealNearby();hud();burst('blink-teleport',state.hero);draw();saveProgress();
+  status('Luma levou você de volta à entrada deste andar.');
+}
+function disengage(){
+  if(!fight || fight.locked)return;
+  if(!fight.item){state.retreating=true;state.mark=null;status('Toque no piso ou deslize para recuar. O inimigo também terá um turno.');}
+  leave();
+}
+function retreatTo(point){
+  if(!fight || fight.item || fight.locked)return;
+  const busy=new Set(guardians().map(e=>id(e.x,e.y)));
+  if(isBoss() && !state.entities[0].cleared)busy.add(id(state.entities[0].x,state.entities[0].y));
+  const path=pathTo(point,true,busy);
+  if(!path?.length || (distance(state.hero,point)===1 && !cornerOpen(state.hero,point))){
+    $('feedback').textContent='Escolha um piso livre no caminho visível.';return;
+  }
+  disengage();step(path[0]);
+}
 function leave(){cancelAnimationFrame(effectFrame);impactEffect=null;clearTimeout(timer);main.classList.remove('engaged','supreme');document.querySelector('.actions').inert=false;close($('combat'));fight=null;active=null;hud();draw();saveProgress();}
-$('escape').onclick=()=>{if(!fight?.locked)leave();};
+$('escape').onclick=disengage;
 function victoryFx(){
   const c=$('chapter-fx'),context=c.getContext('2d'),start=performance.now(),name='quest-complete-banner';
   const image=atlas(name);
@@ -1277,15 +1327,16 @@ canvas.addEventListener('pointerup',e=>{
   if(!touch||e.pointerId!==touch.id||main.inert)return;
   const dx=e.clientX-touch.x,dy=e.clientY-touch.y;touch=null;
   if(Math.hypot(dx,dy)>24){
-    if(fight)return;
     const sx=Math.abs(dx)>Math.abs(dy)*.48?Math.sign(dx):0;
     const sy=Math.abs(dy)>Math.abs(dx)*.48?Math.sign(dy):0;
-    step({x:state.hero.x+sx,y:state.hero.y+sy});return;
+    const next={x:state.hero.x+sx,y:state.hero.y+sy};
+    if(fight)retreatTo(next);else step(next);return;
   }
   const r=canvas.getBoundingClientRect();const x=Math.floor((e.clientX-r.left-ox)/tile),y=Math.floor((e.clientY-r.top-oy)/tile);
   if(same(state.hero,{x,y}) && !fight){interact();return;}
   if(fight){
-    if(active.x===x && active.y===y && fight.ready && !fight.item)attack(-1);
+    if(active.x===x && active.y===y){if(fight.ready && !fight.item)attack(-1);}
+    else retreatTo({x,y});
     return;
   }
   if(examining){setExamine(false);status(examine(x,y));return;}
@@ -1392,7 +1443,7 @@ function menu(){
 }
 $('menu').onclick=menu;
 $('resume').onclick=()=>{close($('start'));if(!state&&checkpoint)resumeStage();};
-document.querySelectorAll('dialog').forEach(d=>d.oncancel=e=>{e.preventDefault();if(d===$('chest'))close(d);if(d===$('start')&&state)close(d);if(d===$('combat')&&!fight?.locked)leave();});
+document.querySelectorAll('dialog').forEach(d=>d.oncancel=e=>{e.preventDefault();if(d===$('chest'))close(d);if(d===$('start')&&state)close(d);if(d===$('combat'))disengage();});
 showLooks();
 new ResizeObserver(draw).observe(canvas);
 menu();
