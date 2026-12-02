@@ -193,6 +193,7 @@ function newFloor() {
   for(const foe of guardians())foe.maxHP+=state.difficulty*2+Math.abs(state.depth);
   state.entities.push(...stairsForRoom());
   state.entities.push({type:'gem',kind},{type:'gem',kind},{type:'relic',kind:(kind+1)%4},{type:'potion'},{type:'scroll'});
+  state.entities.push({type:'comida'},{type:(state.floor+Math.abs(state.depth))%2?'armadura':'anel'});
   for(const ent of state.entities.filter(e=>e.x===undefined)){
     let spot=spots.pop(); if(same(spot,centers[5]))spot=spots.pop();Object.assign(ent,spot);
   }
@@ -695,7 +696,8 @@ function draw() {
       ctx.fillStyle=gear[ent.kind].color;
       if(ent.type==='gem'){ctx.beginPath();ctx.moveTo(px+tile*.5,py+tile*.22);ctx.lineTo(px+tile*.72,py+tile*.47);ctx.lineTo(px+tile*.5,py+tile*.8);ctx.lineTo(px+tile*.28,py+tile*.47);ctx.closePath();ctx.fill();}
       else drawWeapon(ctx,ent.kind,state.bag[ent.kind]||1,px,py,tile);
-    } else sprite(ent.type,px,py);
+    } else if(suprimentos[ent.type])desenharSuprimento(ctx,ent.type,px+tile*.13,py+tile*.13,tile*.74);
+    else sprite(ent.type,px,py);
     if(movingHere && ['relic','gem','scroll','potion'].includes(ent.type)){
       const shine=Math.max(0,Math.sin(time*2.4+ent.x));ctx.fillStyle='#ffe8b4';gleam(ctx,px+tile*.72,py+tile*.29,tile*.063*shine);
     }
@@ -832,11 +834,14 @@ function examine(x,y){
   if(ent?.type==='relic')return gear[ent.kind].name+' · '+gear[ent.kind].element+' · Alcance de '+reaches[ent.kind]+' casa(s).';
   if(ent?.type==='gem')return 'Fragmento de '+gear[ent.kind].element+'. Eleva o nível de '+gear[ent.kind].name.toLowerCase()+'.';
   if(ent?.type==='owl')return 'Luma, a coruja. Aproxime-se para ouvir uma pista.';
+  if(suprimentos[ent?.type])return suprimentos[ent.type].nome+'. '+suprimentos[ent.type].uso;
   if(ent?.type==='potion')return 'Poção que restaura a vida.';
   if(ent?.type==='scroll')return 'Pergaminho que revela o mapa.';
   return ['Parede de pedra. Bloqueia a passagem.','Piso livre.','Piso coberto de musgo.'][state.grid[y][x]];
 }
 function advanceCooldowns(){
+  const p=provisoes();
+  if(state.difficulty>0)p.saciedade=Math.max(0,p.saciedade-1);
   state.cooldowns=state.cooldowns.map(turns=>Math.max(0,turns-1));
 }
 function inReach(k,foe){
@@ -874,7 +879,7 @@ const saveKey=preview ? 'pixel-luma-previa-campanha-v1' : 'pixel-luma-campanha-v
 let checkpoint, savedScene;
 try {
   const stored = JSON.parse(localStorage.getItem(saveKey));
-  if (stored && [1,2].includes(stored.level) && Number.isInteger(stored.floor)
+  if (stored && [1,2,3].includes(stored.level) && Number.isInteger(stored.floor)
       && stored.floor >= 1 && stored.floor <= lastStage && stored.bag?.length === 4 && stored.gems?.length === 4) {
     const {scene, ...stageStart} = stored;
     chambers=stageStart.chambers||{};delete stageStart.chambers;
@@ -886,7 +891,7 @@ try {
 function saveProgress() {
   if (!checkpoint || !state || fight?.locked) return;
   const {grid, hero, entities, word, icon, clue, health, bag, gems, potions, scrolls} = state;
-  const scene = {depth:state.depth,seals:state.seals,grid, hero, entities, word, icon, clue, health, bag, gems, potions, scrolls,
+  const scene = {provisoes:state.provisoes,estudos:state.estudos,depth:state.depth,seals:state.seals,grid, hero, entities, word, icon, clue, health, bag, gems, potions, scrolls,
     equipped:heldKind(), facing:state.facing, cooldowns:state.cooldowns, seen:[...state.seen], deck, victory:$('victory').open,
     opponent:fight ? entities.indexOf(active) : -1, ready:fight?.ready || false};
   try { localStorage.setItem(saveKey, JSON.stringify({...checkpoint, chambers, scene})); } catch {}
@@ -905,7 +910,7 @@ function resumeStage() {
   if (victory) { win(); return; }
   if (opponent >= 0) {
     const ent = state.entities[opponent];
-    encounter(ent, ent.type === 'relic' || ent.type === 'gem');
+    encounter(ent, (['relic','gem','potion','scroll'].includes(ent.type)||!!suprimentos[ent.type]));
     if (ready && fight && !fight.item) {
       fight.ready = true; $('spell').hidden = true; renderAttacks();
     }
@@ -974,16 +979,19 @@ function interact(){
     win();return;
   }
   if(ent.type==='guardian'){encounter(ent);return;}
-  if(ent.type==='relic'||ent.type==='gem'){
-    if(state.level===2)encounter(ent,true);
-    else loot(ent);
-    return;
-  }
   if(ent.type==='owl'){const line=world().story+' '+state.clue+' '+state.word+'.';speak(line);status(line);return;}
+  if(state.level===1)collectTreasure(ent);
+  else encounter(ent,true);
+}
+function collectTreasure(ent){
+  if(ent.done)return;
+  if(ent.type==='gem'||ent.type==='relic'){loot(ent);return;}
   ent.done=true;
-  if(ent.type==='potion')state.potions++;else state.scrolls++;
+  if(suprimentos[ent.type]){
+    const p=provisoes();p[ent.type]=ent.type==='comida'?p.comida+1:1;
+  }else if(ent.type==='potion')state.potions++;else state.scrolls++;
   reward('loot',ent,ent.type==='potion'?'#ffaea1':'#ffdfa2');
-  effect('coin');hud();status('Item recolhido!');
+  effect('coin');hud();draw();status('Item recolhido!');saveProgress();
 }
 function encounter(ent,item=false){
   setExamine(false);
@@ -1017,9 +1025,12 @@ function enemyIntent(){
 }
 function beginTurn(){
   const item=fight.item;
-  fight.ready=!item&&state.level===2;
+  fight.ready=!item&&state.level!==1;
+  const investigar=item && state.level===2;
+  $('quiz').hidden=!investigar;
+  if(!investigar)$('quiz').replaceChildren();
   document.querySelector('.life').hidden=item;
-  $('turn').textContent=item?'Escreva para recolher o tesouro.':'Turno '+fight.turn+' · Sua vez';
+  $('turn').textContent=item?(investigar?'Desvende o enigma do tesouro.':'Escreva para recolher o tesouro.'):'Turno '+fight.turn+' · Sua vez';
   $('intent').hidden=item;
   if(!item){
     const intent=enemyIntent();
@@ -1027,12 +1038,21 @@ function beginTurn(){
     $('intent').classList.toggle('heavy',intent.damage>=4);
   }
   $('escape').disabled=false;
-  $('spell').hidden=fight.ready;
+  $('spell').hidden=fight.ready||investigar;
   $('entry').value='';
+  if(investigar){
+    active.pergunta??=proximoDesafio(state.estudos??={});
+    const tesouro=active;
+    montarDesafio($('quiz'),tesouro.pergunta,()=>{
+      if(active!==tesouro || !fight?.item)return;
+      unlockFeat(0);leave();collectTreasure(tesouro);
+    },speak);
+    $('attacks').replaceChildren();saveProgress();return;
+  }
   if(item){
     const g=gear[active.kind];
-    fight.answer=active.type==='gem'?g.element.toLocaleUpperCase('pt-BR'):g.word;
-    const gaps={ESPADA:'ES_A_A',FLECHA:'FL_CH_',LANÇA:'LA_ÇA',ESCUDO:'ES_U_O',FOGO:'F_GO',RAIO:'R_IO',GELO:'G_LO',TERRA:'T_R_A'};
+    fight.answer=suprimentos[active.type]?.palavra||(active.type==='potion'?'POÇÃO':active.type==='scroll'?'MAPA':active.type==='gem'?g.element.toLocaleUpperCase('pt-BR'):g.word);
+    const gaps={'RAÇÃO':'R_Ç_O',ANEL:'A_EL',COURO:'C_UR_','POÇÃO':'P_Ç_O',MAPA:'M_P_',ESPADA:'ES_A_A',FLECHA:'FL_CH_',LANÇA:'LA_ÇA',ESCUDO:'ES_U_O',FOGO:'F_GO',RAIO:'R_IO',GELO:'G_LO',TERRA:'T_R_A'};
     fight.prompt=stage()<=4?'Escreva '+fight.answer+' para guardar o tesouro.':'Complete '+gaps[fight.answer]+'. Ouça a palavra e escreva por inteiro.';
     fight.spoken='A palavra é '+fight.answer+'. Escreva para guardar o tesouro.';
   }else{
@@ -1083,7 +1103,7 @@ function selectLetter(letter,button){
 }
 $('spell').onsubmit=e=>{
   e.preventDefault();
-  if(!fight?.item||fight.locked)return;
+  if(!fight?.item||state.level!==3||fight.locked)return;
   const value=$('entry').value.trim().normalize('NFC').toLocaleUpperCase('pt-BR');
   if(value!==fight.answer){
     fight.attempts++;
@@ -1094,12 +1114,12 @@ $('spell').onsubmit=e=>{
   unlockFeat(0);
   const ent=active;
   leave();
-  loot(ent);
+  collectTreasure(ent);
 };
 $('hear').onclick=()=>speak(fight.spoken||fight.prompt);
 function renderAttacks(){
   const box=$('attacks');box.replaceChildren();if(!fight.ready)return;
-  const bonus=(fight.primed?2:0)+(fight.burn>0?1:0);
+  const bonus=modificadorAtaque()+(fight.primed?2:0)+(fight.burn>0?1:0);
   const basic=document.createElement('button');basic.textContent='Ataque simples · '+(2+bonus);basic.disabled=!inReach(-1,active);basic.onclick=()=>attack(-1);box.append(basic);
   state.bag.forEach((lv,k)=>{
     if(!lv)return;
@@ -1130,7 +1150,7 @@ function attack(k){
   fight.locked=true;
   $('escape').disabled=true;$('attacks').replaceChildren();
   const lv=state.bag[k]||0;
-  const damage=(parry?0:2+lv+(fight.primed?2:0))+(fight.burn>0?1:0);
+  const damage=(parry?0:2+lv+modificadorAtaque()+(fight.primed?2:0))+(fight.burn>0?1:0);
   fight.primed=parry;
   fight.burn=Math.max(0,fight.burn-1);
   advanceCooldowns();
@@ -1164,7 +1184,8 @@ function attack(k){
       return;
     }
     const rangedBoss=distant && fight.boss;
-    const hit=(distant && !rangedBoss)||parry||k===1||k===3?0:k===2?Math.min(1,intent.damage):intent.damage;
+    const incoming=(distant && !rangedBoss)||parry||k===1||k===3?0:k===2?Math.min(1,intent.damage):intent.damage;
+    const hit=Math.max(0,incoming-Number(provisoes().protecao));
     $('turn').textContent='Turno '+fight.turn+' · Vez do oponente';
     if((!distant || rangedBoss) && intent.damage>0 && k!==1){
       mapEffect(active,state.hero,-3,hit);
@@ -1228,15 +1249,20 @@ $('next').onclick=()=>{
 $('bag').onclick=()=>{
   $('lootList').replaceChildren();
   $('bagInfo').textContent=state.bag.some(Boolean)?'Fragmentos da mesma cor evoluem a arma até o nível 10.':'Baú vazio. Procure um objeto colorido no chão.';
+  if(state.difficulty>0)$('bagInfo').textContent+=' Saciedade '+provisoes().saciedade+'/60. Com fome, seus golpes perdem 1 de dano.';
   gear.forEach((g,i)=>{
     if(!state.bag[i]&&!state.gems[i])return;
     const row=document.createElement('div'), details=document.createElement('div'), caption=document.createElement('small');
     row.className='relic-card';
     caption.textContent=state.bag[i]?'Nível '+state.bag[i]+' · '+g.element+' · '+g.cool+' turnos de recarga':'Fragmentos guardados: '+state.gems[i];
     details.append(g.name+(state.bag[i]===10?' suprema':''),caption);
-    row.append(card(4+i),details);$('lootList').append(row);
+    row.append(card(4+i),details);
+    if(state.bag[i])row.append(botaoDaMochila(heldKind()===i?'Em punho':'Empunhar',()=>{
+      state.equipped=i;aim=null;turnoDaMochila(g.name+' em punho.');
+    },heldKind()===i));
+    $('lootList').append(row);
   });
-  showMedals();
+  listarProvisoes();showMedals();
   show($('chest'));
 };
 $('closeBag').onclick=()=>close($('chest'));

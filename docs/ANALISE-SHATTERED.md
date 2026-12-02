@@ -1,0 +1,29 @@
+# Por que a expedição de Shattered exige mais decisões
+
+A comparação usa Shattered Pixel Dungeon 4.0.3, revisão oficial `0fbf411d7`, e a campanha de Luma publicada na revisão `24361ad`. A edição clássica do site foi compilada a partir do Java da versão 4.0.3. O suporte a navegador parte do trabalho de glassesmonkey para a versão 3.3.8. As regras de Luma e seu progresso continuam disponíveis na campanha dos onze mundos.
+
+| Sistema | Na campanha de Luma antes da revisão | Na expedição clássica | Consequência para quem joga |
+|---|---|---|---|
+| Mochila e equipamento | Quatro armas acumulavam níveis. Poções e mapas eram contadores; a tela do baú apresentava uma lista. | A mochila começa com capacidade base de 20 espaços. Há posições de arma, armadura, artefato, acessório e anel. Pilhas, equipamentos e bolsas especializadas têm regras próprias. | Guardar um equipamento para depois compete com o espaço de um achado novo. |
+| Acesso rápido | A barra reservava um botão para cada arma. | Seis atalhos podem receber itens compatíveis. Há ações contextuais como equipar, usar, lançar e largar. | A mochila permite montar uma estratégia de combate, cura e fuga. |
+| Identificação | A cor revelava o elemento e o nível aparecia imediatamente. | Aparências de consumíveis podem variar entre partidas. A identificação, a força exigida e possíveis maldições influenciam o uso do equipamento. | Uma descoberta envolve risco mesmo antes do próximo inimigo. |
+| Turnos e adversários | O guardião alternava golpe rápido, forte e recuperação em um ciclo conhecido. | O agendador intercala ações conforme o tempo gasto. As criaturas podem dormir, vagar, perseguir ou fugir. Acerto, evasão, defesa, alcance e efeitos dependem dos atores e do equipamento. | O momento de se mover, o terreno e a possibilidade de enfrentar dois inimigos mudam o valor de um golpe. |
+| Recursos de exploração | Esperar avançava a recarga, e a derrota levava o herói de volta à entrada. | Fome, comida, cura, cargas e condições de ressurreição impõem custos. Comer, explorar e administrar uma luta disputam recursos da mesma partida. | Esperar indefinidamente tem consequências. |
+| Construção de personagem | As quatro armas usavam progressão elemental até o nível 10. | Há seis classes, subclasses, talentos, equipamentos, artefatos, varinhas, anéis e projéteis. | A melhor escolha varia com a classe e os objetos encontrados. |
+| Mundo, economia e progressão | Cada fase de Luma tinha três alturas, guardiões e selos. | A geração combina salas, segredos, armadilhas, missões, lojas, chaves, alquimia e chefes. Esses sistemas compartilham os itens e o estado da partida. | Guardar um recurso pode ser melhor que usá-lo no primeiro encontro. |
+
+O diretório de itens da base contém 366 arquivos Java, incluindo classes de apoio. Entre eles estão 92 arquivos sob armas, 42 sob poções e 27 sob pergaminhos. Esses números medem código, não a quantidade de objetos distintos disponíveis para coleta. [Itens](https://github.com/00-Evan/shattered-pixel-dungeon/tree/0fbf411d7/core/src/main/java/com/shatteredpixel/shatteredpixeldungeon/items) · [Pertences e mochila](https://github.com/00-Evan/shattered-pixel-dungeon/blob/0fbf411d7/core/src/main/java/com/shatteredpixel/shatteredpixeldungeon/actors/hero/Belongings.java) · [Atalhos](https://github.com/00-Evan/shattered-pixel-dungeon/blob/0fbf411d7/core/src/main/java/com/shatteredpixel/shatteredpixeldungeon/QuickSlot.java) · [Atores e efeitos](https://github.com/00-Evan/shattered-pixel-dungeon/tree/0fbf411d7/core/src/main/java/com/shatteredpixel/shatteredpixeldungeon/actors)
+
+## Aplicação ao jogo de letramento
+
+Na expedição clássica, um baú trancado ainda exige sua chave. Quando o motor permite a abertura, aparece uma pergunta. O jogador pode pensar, ouvir o enunciado ou deixar o baú fechado. Ao acertar, lê a explicação e confirma a abertura. O motor executa a mesma animação e o mesmo custo de ação da abertura original. O conteúdo do baú permanece no mapa para coleta.
+
+Na campanha de Luma, o aprendiz toca na letra durante o combate. O perfil Leitor reserva a digitação para a alfabetização inicial. O Investigador resolve questões nos tesouros e combate diretamente. São 36 perguntas distribuídas igualmente entre ciências, história, geografia, matemática, astronomia e enigmas de palavras. Cada grupo de seis sorteia uma pergunta de cada área. Cada área esgota suas seis perguntas antes de repetir.
+
+Luma também ganhou armadura, anel e rações coletáveis. A armadura equipada reduz em um o dano recebido; o anel acrescenta um ponto ao ataque. Nas dificuldades Expedição e Mestre, cada turno consome saciedade. Quando ela chega a zero, o dano ofensivo cai em um ponto. A mochila permite empunhar armas, ajustar equipamento, comer e usar os consumíveis guardados.
+
+## Verificação e alcance
+
+Em Chromium, a edição clássica entrou no primeiro andar em português, recolheu o guia e abriu a mochila do guerreiro. Em um teste com um baú posicionado junto ao herói, uma resposta incorreta e o cancelamento mantiveram o recipiente fechado. O acerto seguido de confirmação abriu o baú pela ação do motor. A campanha de Luma também foi testada com toque emulado, retomada de pergunta após recarregar a página e recebimento do equipamento.
+
+O código-fonte completo do motor, a licença e as instruções para reproduzir a compilação estão no projeto. A verificação no navegador abrangeu o começo da partida e esses fluxos. A campanha clássica integral, os chefes finais e todas as combinações de itens ainda precisam de partidas de validação. [Código correspondente e instruções](https://github.com/viniciusandradde/pixel-dungeon/tree/c08aa045ca9b66359f08af4b4f9042cfaaf75002/web) · [Adaptação TeaVM de referência](https://github.com/glassesmonkey/shattered-pixel-dungeon-web/tree/ce39efd)
