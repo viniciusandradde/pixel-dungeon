@@ -19,6 +19,13 @@ async function verify(page) {
         newFloor();
         const cells = state.entities.map(e => id(e.x,e.y));
         check(new Set(cells).size === cells.length, 'Objetos sobrepostos em '+floor+'/'+depth);
+        const gate = state.doors.find(d=>d.locked);
+        check(gate && state.doors.some(d=>!d.locked), 'Falta uma porta em '+floor+'/'+depth);
+        const source = state.entities.find(e=>e.hasKey || e.type==='keyCache');
+        check(source && pathTo(source), 'Chave inacessível em '+floor+'/'+depth);
+        const vault = state.entities.find(e=>e.x===0 || e.y===0 || e.x===cols-1 || e.y===rows-1);
+        check(vault && !pathTo(vault), 'É possível contornar o cadeado em '+floor+'/'+depth);
+        state.keys=1;
         for (const ent of state.entities) {
           check(state.grid[ent.y][ent.x] && pathTo(ent), 'Entidade inacessível em '+floor+'/'+depth);
         }
@@ -98,7 +105,7 @@ async function verify(page) {
     retreatTo({x:4,y:4});
     if(fight || state.retreating || state.health!==16 || !same(state.hero,{x:2,y:2}))throw Error('Derrota durante retirada');
   });
-  // Swipe during reading, then use the same staircase to return to the pursuer.
+  // Pan during reading, then retreat by touch and return by the same stairs.
   await page.evaluate(()=>{
     startStage({floor:1,level:1,difficulty:0,bag:[1,0,0,0],gems:[0,0,0,0],potions:1,scrolls:1});
     const foe=guardians()[0];Object.assign(foe,{x:4,y:4,hp:3});
@@ -110,6 +117,9 @@ async function verify(page) {
   for(const [type,points] of [['touchStart',[{x:cx,y:cy}]],['touchMove',[{x:cx-46,y:cy}]],['touchEnd',[]]]){
     await input.send('Input.dispatchTouchEvent',{type,touchPoints:points});
   }
+  assert.deepEqual(await page.evaluate(()=>[state.hero.x,state.hero.y,!!fight,!!cameraCenter]),[3,4,true,true]);
+  await page.locator('#centerHero').tap();
+  await tapTile(2,4);
   assert.deepEqual(await page.evaluate(()=>[state.hero.x,state.hero.y,!!fight]),[2,4,false]);
   await tapTile(1,3);
   await page.waitForFunction(()=>state.depth===-1 && !travelling);

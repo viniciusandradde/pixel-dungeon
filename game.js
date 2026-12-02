@@ -15,6 +15,7 @@ const directions = [[0,-1],[-1,0],[0,1],[1,0],[-1,-1],[1,-1],[-1,1],[1,1]];
 const cols = 19, rows = 13;
 const canvas = $('map'), ctx = canvas.getContext('2d'), main = document.querySelector('main');
 let state,active,audio=true,audioContext,routeTimer,deck=[],tile,ox,oy,zoomed=false;
+let cameraCenter=null;
 let motion = null, animationFrame = 0;
 const stepMillis = 165;
 let leadingFoot=1;
@@ -79,7 +80,7 @@ let chambers={}, travelling=false;
 function sceneKey(floor,depth){return floor+'/'+depth;}
 function stashRoom(){
   const {grid,entities,word,clue,icon,seen,seals}=state;
-  chambers[sceneKey(state.floor,state.depth)]={tiles:grid.map(row=>row.join('')),entities,word,clue,icon,seen:[...seen],seals};
+  chambers[sceneKey(state.floor,state.depth)]={doors:state.doors,keys:state.keys,tiles:grid.map(row=>row.join('')),entities,word,clue,icon,seen:[...seen],seals};
 }
 function stairsForRoom(){
   if(state.depth)return [{x:1,y:2,type:'landing',delta:-state.depth}];
@@ -100,13 +101,14 @@ function crossStairs(floor,depth,arrival){
     stashRoom();
     state.floor=floor;state.depth=depth;state.retreating=false;
     const room=chambers[sceneKey(floor,depth)];
-    bursts=[];rewards=[];motion=null;state.mark=null;aim=null;
+    bursts=[];rewards=[];motion=null;state.mark=null;aim=null;cameraCenter=null;
     if(room){
       Object.assign(state,{grid:room.tiles.map(row=>Array.from(row,Number)),entities:room.entities,
-        word:room.word,clue:room.clue,icon:room.icon,seals:room.seals||[]});
+        word:room.word,clue:room.clue,icon:room.icon,seals:room.seals||[],seen:new Set(room.seen||[]),keys:room.keys||0,doors:room.doors});
     }else newFloor();
     const landing=state.entities.find(arrival);
     state.hero=landing?{x:landing.x,y:landing.y}:{x:2,y:2};
+    furnishDoors();
     if(!room && landing?.type==='previous')state.health=Math.min(16,state.health+2);
     checkpoint={...checkpoint,floor};
     revealNearby();hud();draw();saveProgress();
@@ -119,7 +121,7 @@ function crossStairs(floor,depth,arrival){
   },ms);
 }
 function newFloor() {
-  bursts=[];state.seals=[];state.retreating=false;rewards=[];
+  cameraCenter=null;state.doors=null;bursts=[];state.seals=[];state.retreating=false;rewards=[];
   motion = null;
   aim=null;setExamine(false);
 
@@ -198,10 +200,11 @@ function newFloor() {
     let spot=spots.pop(); if(same(spot,centers[5]))spot=spots.pop();Object.assign(ent,spot);
   }
   if(isBoss()) Object.assign(state.entities[0],{maxHP:12+worldIndex()*2+state.difficulty*4});
+  furnishDoors();
   revealNearby();
   hud();
   burst('checkpoint-flag',state.hero);
-  status(world().story+' Toque no piso para caminhar.');
+  status(world().story+' Toque para andar. Arraste para olhar o mapa.');
   draw();
 }
 function same(a,b) { return a.x===b.x && a.y===b.y; }
@@ -216,14 +219,14 @@ function clearLine(x,y) {
     const previous={x:cx,y:cy};
     if (twice>=dy) { error+=dy; cx+=sx; }
     if (twice<=dx) { error+=dx; cy+=sy; }
-    if (!cornerOpen(previous,{x:cx,y:cy}) || ((cx!==x || cy!==y) && !state.grid[cy][cx])) return false;
+    if (!cornerOpen(previous,{x:cx,y:cy}) || ((cx!==x || cy!==y) && blocksSight(cx,cy))) return false;
   }
   return true;
 }
 function revealNearby() {
   state.visible = new Set();
   for (let y=0;y<rows;y++) for (let x=0;x<cols;x++) {
-    if (Math.hypot(x-state.hero.x,y-state.hero.y)<=4 && clearLine(x,y)) {
+    if (Math.hypot(x-state.hero.x,y-state.hero.y)<=4.25 && clearLine(x,y)) {
       state.visible.add(id(x,y));
       state.seen.add(id(x,y));
     }
@@ -231,9 +234,9 @@ function revealNearby() {
 }
 function cornerOpen(a,b){
   if(a.x===b.x || a.y===b.y)return true;
-  return !!(state.grid[a.y]?.[b.x] && state.grid[b.y]?.[a.x]);
+  return !blocksSight(b.x,a.y) && !blocksSight(a.x,b.y);
 }
-function pathTo(target, knownOnly = false, occupied = null) {
+function pathTo(target, knownOnly = false, occupied = null, forEnemy = false) {
   const queue = [state.hero], previous = new Map([[id(state.hero.x,state.hero.y),null]]);
   for (let i=0;i<queue.length;i++) {
     const point = queue[i];
@@ -247,6 +250,8 @@ function pathTo(target, knownOnly = false, occupied = null) {
       const x = point.x+dx, y = point.y+dy;
       const key = id(x,y);
       if (!cornerOpen(point,{x,y}) || occupied?.has(key) || !state.grid[y]?.[x] || previous.has(key) || (knownOnly && !state.seen.has(key))) continue;
+      const door=doorAt(x,y);
+      if (door?.locked && (forEnemy || (!state.keys && !same({x,y},target)))) continue;
       previous.set(key,point);
       queue.push({x,y});
     }
@@ -302,11 +307,15 @@ function enemyTurn(waiting, tracks) {
       // Keep the first weapon accessible. Armed heroes can be followed across loose loot.
       const occupied = new Set(state.entities.filter(e=>!e.done && e!==foe &&
         (!armed || ['guardian','stairs','previous','landing'].includes(e.type))).map(e=>id(e.x,e.y)));
-      const path = pathTo(foe,false,occupied);
+      const path = pathTo(foe,false,occupied,true);
       const next = path?.at(-2);
       if (next) {
         tracks.set(foe,{x:foe.x,y:foe.y});
+        const entered=doorAt(next.x,next.y);
+        if(entered)entered.open=true;
         Object.assign(foe,next);
+        const closed=closeBehind(tracks.get(foe));
+        if(entered || closed)revealNearby();
       }
     }
     if (!state.retreating && !fight && armed && distance(foe,state.hero)===1 && cornerOpen(foe,state.hero)) {
@@ -340,6 +349,9 @@ function animateStep(heroFrom, tracks) {
 
 function step(point) {
   if (main.inert || fight || !cornerOpen(state.hero,point) || distance(state.hero,point)!==1 || !state.grid[point.y]?.[point.x]) return;
+  const entered=doorAt(point.x,point.y);
+  if(entered?.locked){openLockedDoor(entered);return;}
+  if(entered)entered.open=true;
   const foe=guardians().find(ent=>same(ent,point));
   if(foe){stopRoute();encounter(foe);draw();saveProgress();return;}
   const stairs=state.entities[0];
@@ -349,7 +361,7 @@ function step(point) {
   if(point.x!==from.x)state.facing=Math.sign(point.x-from.x);
   leadingFoot*=-1;
   state.hero=point;
-  revealNearby();
+  closeBehind(from);revealNearby();
   const tracks=new Map();
   const passage=state.entities.some(e=>['landing','previous','stairs'].includes(e.type) && same(e,point));
   if(state.retreating && !passage){
@@ -636,10 +648,12 @@ function draw() {
   const animated=!reducedMotion.matches && !document.hidden && !main.inert;
   const now=performance.now(), time=animated?now/1000:0;
   const heroDisplay=displayPosition(state.hero,motion?.heroFrom);
+  const focus=cameraCenter||heroDisplay;
+  $('centerHero').hidden=!cameraCenter;
   ox = Math.round((width-cols*tile)/2);
   oy = Math.round((height-rows*tile)/2);
-  if (height < rows*tile) oy = Math.round(Math.min(0,Math.max(height-rows*tile,height/2-(heroDisplay.y+.5)*tile)));
-  if (width < cols*tile) ox = Math.round(Math.min(0,Math.max(width-cols*tile,width/2-(heroDisplay.x+.5)*tile)));
+  if (height < rows*tile) oy = Math.round(Math.min(0,Math.max(height-rows*tile,height/2-(focus.y+.5)*tile)));
+  if (width < cols*tile) ox = Math.round(Math.min(0,Math.max(width-cols*tile,width/2-(focus.x+.5)*tile)));
   for (let y=0;y<rows;y++) for (let x=0;x<cols;x++) {
     const key = id(x,y);
     if (!state.seen.has(key)) continue;
@@ -672,6 +686,8 @@ function draw() {
       ctx.restore();
     }
     if(animated && floor && key%7===0 && state.visible.has(key))paintMote(ctx,worldIndex(),px,py,tile,time,key);
+    const door=doorAt(x,y);
+    if(door)paintDoor(door,px,py);
     if (!state.visible.has(key)) {
       ctx.fillStyle = '#100d166e';
       ctx.fillRect(px,py,tile,tile);
@@ -719,7 +735,8 @@ function draw() {
         const light=(time*.75)%1;ctx.fillStyle='#ffdf96';ctx.globalAlpha=Math.sin(light*Math.PI);
         ctx.fillRect(px+tile*.26,py+tile*(.22+.5*light),tile*.48,2);ctx.globalAlpha=1;
       }
-    } else if(ent.type==='guardian') drawToken(ent,px,py,false);
+    } else if(ent.type==='keyCache') paintKeyCache(px,baseY);
+    else if(ent.type==='guardian') drawToken(ent,px,py,false);
     else if(ent.type==='gem' || ent.type==='relic'){
       ctx.fillStyle=gear[ent.kind].color;
       if(ent.type==='gem'){ctx.beginPath();ctx.moveTo(px+tile*.5,py+tile*.22);ctx.lineTo(px+tile*.72,py+tile*.47);ctx.lineTo(px+tile*.5,py+tile*.8);ctx.lineTo(px+tile*.28,py+tile*.47);ctx.closePath();ctx.fill();}
@@ -853,6 +870,9 @@ function examine(x,y){
   if(x<0||x>=cols||y<0||y>=rows||!state.seen.has(id(x,y)))return 'A névoa esconde esta parte da masmorra.';
   if(same(state.hero,{x,y}))return 'Você está aqui. Vida '+state.health+' de 16.';
   const ent=state.entities.find(e=>!e.done&&same(e,{x,y}));
+  const door=doorAt(x,y);
+  if(door)return door.locked?'Porta de ferro com cadeado. Procure a chave deste andar.':door.open?'Porta aberta.':'Porta de madeira. Toque nela para atravessar.';
+  if(ent?.type==='keyCache')return 'Uma luz escapa da rachadura. Pise na laje para investigar.';
   if(ent?.type==='guardian' && state.visible.has(id(x,y)))return world().foe+' · Vida '+(ent.hp??ent.maxHP)+' de '+ent.maxHP+'.';
   if(ent?.type==='landing')return (ent.delta>0?'Subir':'Descer')+' para '+deckNames[state.depth+ent.delta]+'. Você pode voltar pelos mesmos degraus.';
   if(ent?.type==='previous')return 'Escada para a fase anterior.';
@@ -919,7 +939,7 @@ try {
 function saveProgress() {
   if (!checkpoint || !state || fight?.locked) return;
   const {grid, hero, entities, word, icon, clue, health, bag, gems, potions, scrolls} = state;
-  const scene = {retreating:!!state.retreating,provisoes:state.provisoes,estudos:state.estudos,depth:state.depth,seals:state.seals,grid, hero, entities, word, icon, clue, health, bag, gems, potions, scrolls,
+  const scene = {doors:state.doors,keys:state.keys,retreating:!!state.retreating,provisoes:state.provisoes,estudos:state.estudos,depth:state.depth,seals:state.seals,grid, hero, entities, word, icon, clue, health, bag, gems, potions, scrolls,
     equipped:heldKind(), facing:state.facing, cooldowns:state.cooldowns, seen:[...state.seen], deck, victory:$('victory').open,
     opponent:fight ? entities.indexOf(active) : -1, ready:fight?.ready || false};
   try { localStorage.setItem(saveKey, JSON.stringify({...checkpoint, chambers, scene})); } catch {}
@@ -933,7 +953,8 @@ function resumeStage() {
   const remainingCooldowns=previousFoe?.cool?.map(available=>Math.max(0,available-(previousFoe.round||1)));
   state = {depth:0,seals:[],...checkpoint, cooldowns:remainingCooldowns||[0,0,0,0], ...fields, seen:new Set(seen), path:[], mark:null};
   if(!state.entities.some(e=>e.type==='landing'))state.entities.push(...stairsForRoom());
-  deck = remaining;
+  const migratedDoors=!Array.isArray(state.doors);
+  cameraCenter=null;furnishDoors();deck = remaining;
   revealNearby(); hud(); draw();
   if (victory) { win(); return; }
   if (opponent >= 0) {
@@ -942,7 +963,8 @@ function resumeStage() {
     if (ready && fight && !fight.item) {
       fight.ready = true; $('spell').hidden = true; renderAttacks();
     }
-  } else status('Aventura retomada. Toque no piso para continuar.');
+  } else status('Aventura retomada. Toque para andar. Arraste para olhar o mapa.');
+  if(migratedDoors)saveProgress();
 }
 
 function startStage(data) {
@@ -963,6 +985,7 @@ function hud(){
   $('waitTurn').title='Gaste um turno. Se um guardião se aproximar até você, seu primeiro golpe ganha +2.';
   $('progress').textContent='Guardiões '+foes.filter(e=>e.done).length+'/'+foes.length;
   $('progress').textContent+=state.depth?' · '+(state.entities[0].claimed?'Selo recolhido':'Busque o selo'):state.difficulty?' · Selos '+Math.min(state.difficulty,state.seals.length)+'/'+state.difficulty:'';
+  if(state.keys)$('progress').textContent+=' · ⚿ '+state.keys;
   $('progress').title=difficultyNames[state.difficulty];
   $('heal').textContent='Poção ('+state.potions+')';$('heal').disabled=state.health>=16||state.potions<1;
   $('reveal').textContent='Mapa ('+state.scrolls+')';$('reveal').disabled=!state.scrolls||state.seen.size===cols*rows;
@@ -985,6 +1008,7 @@ function loot(ent){
 function interact(){
   const ent=state.entities.find(e=>!e.done&&same(e,state.hero));
   if(!ent)return;
+  if(ent.type==='keyCache'){ent.done=true;grantFloorKey(ent);draw();saveProgress();return;}
   if(ent.type==='landing'){
     const origin=state.depth;
     crossStairs(state.floor,origin+ent.delta,e=>e.type==='landing' && e.delta===-ent.delta);
@@ -1203,15 +1227,17 @@ function attack(k){
     main.classList.remove('supreme');
     if(!fight.hp){
       const boss=fight.boss;
+      const keyCarrier=active.hasKey;
       reward('release',active,worldMotes[worldIndex()][1]);
       burst('soul-release',active,1.7,730);
       if(boss)active.cleared=true;
       else active.done=true;
+      if(keyCarrier){active.hasKey=false;grantFloorKey(active);}
       leave();
       if(boss)win();
       else{
         if(complete() && (state.depth || !missingSeals()))burst('key-unlock',state.hero);
-        status('Guardião libertado! Continue explorando.');
+        status(keyCarrier?'O guardião deixou uma chave de ferro. Ela está no seu baú.':'Guardião libertado! Continue explorando.');
       }
       return;
     }
@@ -1249,6 +1275,7 @@ function attack(k){
   },410);
 }
 function returnToEntrance(opponent){
+  cameraCenter=null;
   if(state.difficulty===2)Object.assign(opponent,{hp:opponent.maxHP,round:1,burn:0,primed:false});
   state.retreating=false;state.mark=null;state.health=16;state.hero={x:2,y:2};state.cooldowns.fill(0);
   revealNearby();hud();burst('blink-teleport',state.hero);draw();saveProgress();
@@ -1256,7 +1283,7 @@ function returnToEntrance(opponent){
 }
 function disengage(){
   if(!fight || fight.locked)return;
-  if(!fight.item){state.retreating=true;state.mark=null;status('Toque no piso ou deslize para recuar. O inimigo também terá um turno.');}
+  if(!fight.item){state.retreating=true;state.mark=null;status('Toque em um piso livre para recuar. O inimigo também terá um turno.');}
   leave();
 }
 function retreatTo(point){
@@ -1267,7 +1294,11 @@ function retreatTo(point){
   if(!path?.length || (distance(state.hero,point)===1 && !cornerOpen(state.hero,point))){
     $('feedback').textContent='Escolha um piso livre no caminho visível.';return;
   }
-  disengage();step(path[0]);
+  const next=path[0];
+  if(doorAt(next.x,next.y)?.locked && !state.keys){
+    $('feedback').textContent='Esta porta está trancada. Escolha outro piso para recuar.';return;
+  }
+  cameraCenter=null;disengage();step(next);
 }
 function leave(){cancelAnimationFrame(effectFrame);impactEffect=null;clearTimeout(timer);main.classList.remove('engaged','supreme');document.querySelector('.actions').inert=false;close($('combat'));fight=null;active=null;hud();draw();saveProgress();}
 $('escape').onclick=disengage;
@@ -1300,6 +1331,10 @@ $('bag').onclick=()=>{
   $('lootList').replaceChildren();
   $('bagInfo').textContent=state.bag.some(Boolean)?'Fragmentos da mesma cor evoluem a arma até o nível 10.':'Baú vazio. Procure um objeto colorido no chão.';
   if(state.difficulty>0)$('bagInfo').textContent+=' Saciedade '+provisoes().saciedade+'/60. Com fome, seus golpes perdem 1 de dano.';
+  if(state.keys){
+    const row=document.createElement('p');row.textContent='⚿ Chave de ferro · '+deckNames[state.depth]+' · Fase '+stage();
+    $('lootList').append(row);
+  }
   gear.forEach((g,i)=>{
     if(!state.bag[i]&&!state.gems[i])return;
     const row=document.createElement('div'), details=document.createElement('div'), caption=document.createElement('small');
@@ -1321,19 +1356,33 @@ $('reveal').onclick=()=>{if(!state.scrolls)return;burst('crystal-ball-vision',st
 $('zoom').onclick=()=>{zoomed=!zoomed;$('zoom').textContent=zoomed?'Zoom −':'Zoom +';draw();};
 $('audio').onclick=()=>{audio=!audio;$('audio').textContent=audio?'Som ligado':'Som desligado';if(!audio){window.speechSynthesis?.cancel();Object.values(sounds).forEach(s=>s.pause());}};
 let touch;
-canvas.addEventListener('pointerdown',e=>{if(e.pointerType!=='touch'||!e.isPrimary)return;stopRoute();canvas.setPointerCapture(e.pointerId);touch={id:e.pointerId,x:e.clientX,y:e.clientY};});
+$('centerHero').onclick=()=>{cameraCenter=null;draw();};
+canvas.addEventListener('pointerdown',e=>{
+  if(e.pointerType!=='touch'||!e.isPrimary||main.inert)return;
+  stopRoute();canvas.setPointerCapture(e.pointerId);
+  touch={id:e.pointerId,x:e.clientX,y:e.clientY,ox,oy,dragged:false};
+});
+function panGesture(e){
+  if(!touch || e.pointerId!==touch.id)return;
+  const dx=e.clientX-touch.x,dy=e.clientY-touch.y;
+  if(!touch.dragged && Math.hypot(dx,dy)<8)return;
+  touch.dragged=true;
+  const {width,height}=canvas.getBoundingClientRect();
+  const left=Math.min(0,Math.max(width-cols*tile,touch.ox+dx));
+  const top=Math.min(0,Math.max(height-rows*tile,touch.oy+dy));
+  cameraCenter={x:(width/2-left)/tile-.5,y:(height/2-top)/tile-.5};
+  draw();
+}
+canvas.addEventListener('pointermove',panGesture);
+canvas.addEventListener('lostpointercapture',e=>{if(touch?.id===e.pointerId)touch=null;});
 canvas.addEventListener('pointercancel',()=>touch=null);
 canvas.addEventListener('pointerup',e=>{
   if(!touch||e.pointerId!==touch.id||main.inert)return;
-  const dx=e.clientX-touch.x,dy=e.clientY-touch.y;touch=null;
-  if(Math.hypot(dx,dy)>24){
-    const sx=Math.abs(dx)>Math.abs(dy)*.48?Math.sign(dx):0;
-    const sy=Math.abs(dy)>Math.abs(dx)*.48?Math.sign(dy):0;
-    const next={x:state.hero.x+sx,y:state.hero.y+sy};
-    if(fight)retreatTo(next);else step(next);return;
-  }
+  panGesture(e);
+  const dragged=touch.dragged;touch=null;
+  if(dragged)return;
   const r=canvas.getBoundingClientRect();const x=Math.floor((e.clientX-r.left-ox)/tile),y=Math.floor((e.clientY-r.top-oy)/tile);
-  if(same(state.hero,{x,y}) && !fight){interact();return;}
+  if(same(state.hero,{x,y}) && !fight){cameraCenter=null;interact();draw();return;}
   if(fight){
     if(active.x===x && active.y===y){if(fight.ready && !fight.item)attack(-1);}
     else retreatTo({x,y});
@@ -1341,7 +1390,7 @@ canvas.addEventListener('pointerup',e=>{
   }
   if(examining){setExamine(false);status(examine(x,y));return;}
   if (!state.grid[y]?.[x] || !state.seen.has(id(x,y))) {
-    status('Toque em um piso iluminado ou deslize para dar um passo.');draw();return;
+    status('Toque no piso explorado para andar. Arraste o mapa para olhar ao redor.');draw();return;
   }
   const foe=guardians().find(e=>same(e,{x,y}));
   if(aim!==null && foe){
@@ -1355,7 +1404,9 @@ canvas.addEventListener('pointerup',e=>{
   if(foe && distance(foe,state.hero)<=1 && cornerOpen(foe,state.hero)){
     encounter(foe);saveProgress();return;
   }
-  walk(pathTo({x,y},true));
+  const route=pathTo({x,y},true);
+  if(route)cameraCenter=null;
+  walk(route);
 });
 const film=$('film');
 const openingKey='pixel-luma-abertura-vista';
