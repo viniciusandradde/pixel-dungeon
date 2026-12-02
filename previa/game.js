@@ -108,7 +108,7 @@ function crossStairs(floor,depth,arrival){
     }else newFloor();
     const landing=state.entities.find(arrival);
     state.hero=landing?{x:landing.x,y:landing.y}:{x:2,y:2};
-    furnishDoors();
+    furnishDoors();positionSentries();
     if(!room && landing?.type==='previous')state.health=Math.min(16,state.health+2);
     checkpoint={...checkpoint,floor};
     revealNearby();hud();draw();saveProgress();
@@ -200,7 +200,7 @@ function newFloor() {
     let spot=spots.pop(); if(same(spot,centers[5]))spot=spots.pop();Object.assign(ent,spot);
   }
   if(isBoss()) Object.assign(state.entities[0],{maxHP:12+worldIndex()*2+state.difficulty*4});
-  furnishDoors();
+  furnishDoors();positionSentries();
   revealNearby();
   hud();
   burst('checkpoint-flag',state.hero);
@@ -277,33 +277,68 @@ function guardians() {
   return state.entities.filter(ent => ent.type==='guardian' && !ent.done);
 }
 
+function sentries(){
+  const foes=guardians();
+  if(isBoss() && !state.entities[0].cleared)foes.push(state.entities[0]);
+  return foes;
+}
+function positionSentries(previousOpponent){
+  for(const foe of sentries()){
+    if(Number.isInteger(foe.look))continue;
+    // Face an accessible approach, preferentially toward the entrance.
+    const choices=[0,1,2,3].filter(i=>{
+      const [dx,dy]=directions[i];return state.grid[foe.y+dy]?.[foe.x+dx];
+    });
+    const towardEntrance=i=>{
+      const [dx,dy]=directions[i];return dx*(2-foe.x)+dy*(2-foe.y);
+    };
+    choices.sort((a,b)=>towardEntrance(b)-towardEntrance(a));
+    foe.look=choices[0]??2;
+    foe.alerted=!!(foe.alerted || foe===previousOpponent || foe.hp<foe.maxHP || foe.round>1);
+  }
+}
+function watchingHero(){
+  return sentries().filter(foe=>{
+    if(foe.alerted || (foe.type==='stairs' && (!complete() || missingSeals())))return false;
+    const [dx,dy]=directions[foe.look];
+    const x=state.hero.x-foe.x,y=state.hero.y-foe.y;
+    const forward=x*dx+y*dy,sideways=Math.abs(x*dy-y*dx);
+    return forward>0 && sideways<=forward && Math.hypot(x,y)<=4.25 && clearLine(foe.x,foe.y);
+  });
+}
+function vigilanceLabel(foe){
+  return foe.alerted?'! Modo abusivo. Viu você e pode atacar.':'? Passivo. Olha para '+['norte','oeste','sul','leste'][foe.look]+'.';
+}
 function enemyTurn(waiting, tracks) {
   const armed=state.bag.some(Boolean);
   const foes=guardians();
   const boss=state.entities[0];
-  if(state.retreating && isBoss() && boss.alerted && !boss.cleared)foes.push(boss);
+  if(isBoss() && boss.alerted && !boss.cleared && complete() && !missingSeals())foes.push(boss);
   let pursued=false;
   for (const foe of foes) {
-    if (!state.visible.has(id(foe.x,foe.y))) continue;
+    if (!foe.alerted || !state.visible.has(id(foe.x,foe.y))) continue;
     const initialDistance=distance(foe,state.hero);
     const adjacent=initialDistance===1 && cornerOpen(foe,state.hero);
-    if(state.retreating){
-      pursued=true;stopRoute();
-      const bossAttack=foe===boss && initialDistance<=3 && clearLine(foe.x,foe.y);
-      if(adjacent || bossAttack){
-        const intent=intentFor(foe,foe.round||1,foe.hp??foe.maxHP);
-        foe.round=(foe.round||1)+1;
-        const damage=danoRecebido(intent.damage);
-        const name=foe===boss?world().boss:world().foe;
-        if(intent.damage)mapEffect(foe,state.hero,-3,damage);
-        state.health=Math.max(0,state.health-damage);
-        status(name+(damage?' alcançou você. −'+damage+' de vida.':intent.damage?' atingiu sua proteção.':' recuperou o fôlego.'));
-        if(!state.health){returnToEntrance(foe);return false;}
-        continue;
+    if(state.retreating){pursued=true;stopRoute();}
+    const bossAttack=foe===boss && initialDistance<=3 && clearLine(foe.x,foe.y);
+    if(!fight && (adjacent || bossAttack)){
+      const intent=intentFor(foe,foe.round||1,foe.hp??foe.maxHP);
+      foe.round=(foe.round||1)+1;
+      const damage=danoRecebido(intent.damage);
+      const name=foe===boss?world().boss:world().foe;
+      if(intent.damage)mapEffect(foe,state.hero,-3,damage);
+      state.health=Math.max(0,state.health-damage);
+      status(name+(damage?' alcançou você. −'+damage+' de vida.':intent.damage?' atingiu sua proteção.':' recuperou o fôlego.'));
+      if(!state.health){returnToEntrance(foe);return false;}
+      if(!state.retreating && armed){
+        encounter(foe);
+        $('feedback').textContent=name+(damage?' atacou. Você perdeu '+damage+' de vida.':' está em alerta.');
+        return;
       }
-      if(foe===boss)continue;
+      continue;
     }
-    if (initialDistance>(armed?1:2) || (armed && initialDistance===1 && !adjacent)) {
+    if(foe===boss)continue;
+    if (initialDistance>1 || (initialDistance===1 && !adjacent)) {
       // Keep the first weapon accessible. Armed heroes can be followed across loose loot.
       const occupied = new Set(state.entities.filter(e=>!e.done && e!==foe &&
         (!armed || ['guardian','stairs','previous','landing'].includes(e.type))).map(e=>id(e.x,e.y)));
@@ -349,6 +384,7 @@ function animateStep(heroFrom, tracks) {
 
 function step(point) {
   if (main.inert || fight || !cornerOpen(state.hero,point) || distance(state.hero,point)!==1 || !state.grid[point.y]?.[point.x]) return;
+  const watchingBefore=watchingHero();
   const entered=doorAt(point.x,point.y);
   if(entered?.locked){openLockedDoor(entered);return;}
   if(entered)entered.open=true;
@@ -357,11 +393,10 @@ function step(point) {
   const stairs=state.entities[0];
   if(isBoss() && !stairs.cleared && !missingSeals() && same(stairs,point) && complete()){stopRoute();encounter(stairs);draw();saveProgress();return;}
   const from=state.hero;
-  advanceCooldowns();
   if(point.x!==from.x)state.facing=Math.sign(point.x-from.x);
   leadingFoot*=-1;
   state.hero=point;
-  closeBehind(from);revealNearby();
+  closeBehind(from);revealNearby();advanceCooldowns(watchingBefore);
   const tracks=new Map();
   const passage=state.entities.some(e=>['landing','previous','stairs'].includes(e.type) && same(e,point));
   if(state.retreating && !passage){
@@ -773,7 +808,7 @@ function draw() {
   rewards=rewards.filter(e=>now-e.start<720);
   if(animated)for(const e of rewards)paintReward(ctx,e,ox+(e.x+.5)*tile,oy+(e.y+.5)*tile,tile,(now-e.start)/720);
   if(!reducedMotion.matches)drawBursts(now);
-  for(const {ent,px,py} of healthBars)drawEnemyHealth(ent,px,py);
+  for(const {ent,px,py} of healthBars){drawEnemyHealth(ent,px,py);drawVigilance(ent,px,py);}
   drawImpact();
   scheduleAmbient();
 }
@@ -788,6 +823,20 @@ const art=worlds.map((_,i)=>{
   img.onload=()=>draw();
   return img;
 });
+function drawVigilance(foe,x,y){
+  const side=Math.max(13,Math.round(tile*.32)),left=Math.round(x+tile-side),top=Math.round(y+tile*.12);
+  const bright=foe.alerted?'#ffd0ad':'#bcf0fe';
+  ctx.save();
+  ctx.fillStyle=foe.alerted?'#742e24':'#204556';ctx.fillRect(left,top,side,side);
+  ctx.strokeStyle=bright;ctx.strokeRect(left+.5,top+.5,side-1,side-1);
+  ctx.fillStyle=bright;ctx.font='bold '+(side-2)+'px monospace';ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.fillText(foe.alerted?'!':'?',left+side/2,top+side/2+1);
+  if(!foe.alerted){
+    const [dx,dy]=directions[foe.look],cx=left+side/2+dx*side/2,cy=top+side/2+dy*side/2;
+    ctx.beginPath();ctx.moveTo(cx+dx*4,cy+dy*4);ctx.lineTo(cx-dy*3,cy+dx*3);ctx.lineTo(cx+dy*3,cy-dx*3);ctx.fill();
+  }
+  ctx.restore();
+}
 function drawEnemyHealth(ent,x,y){
   const max=ent.maxHP, hp=ent.hp??max;
   const width=Math.round(tile*.80), height=Math.max(4,Math.round(tile*.09));
@@ -870,10 +919,15 @@ function examine(x,y){
   if(x<0||x>=cols||y<0||y>=rows||!state.seen.has(id(x,y)))return 'A névoa esconde esta parte da masmorra.';
   if(same(state.hero,{x,y}))return 'Você está aqui. Vida '+state.health+' de 16.';
   const ent=state.entities.find(e=>!e.done&&same(e,{x,y}));
+  const monster=sentries().find(foe=>same(foe,{x,y}));
+  if(monster && state.visible.has(id(x,y))){
+    const name=monster.type==='stairs'?world().boss:world().foe;
+    const seal=monster.type==='stairs' && (!complete() || missingSeals())?' A passagem ainda está selada.':'';
+    return name+' · Vida '+(monster.hp??monster.maxHP)+' de '+monster.maxHP+'. '+vigilanceLabel(monster)+seal;
+  }
   const door=doorAt(x,y);
   if(door)return door.locked?'Porta de ferro com cadeado. Procure a chave deste andar.':door.open?'Porta aberta.':'Porta de madeira. Toque nela para atravessar.';
   if(ent?.type==='keyCache')return 'Uma luz escapa da rachadura. Pise na laje para investigar.';
-  if(ent?.type==='guardian' && state.visible.has(id(x,y)))return world().foe+' · Vida '+(ent.hp??ent.maxHP)+' de '+ent.maxHP+'.';
   if(ent?.type==='landing')return (ent.delta>0?'Subir':'Descer')+' para '+deckNames[state.depth+ent.delta]+'. Você pode voltar pelos mesmos degraus.';
   if(ent?.type==='previous')return 'Escada para a fase anterior.';
   if(ent?.type==='stairs' && state.depth)return ent.claimed?'Selo recolhido. Volte à escada de chegada.':'Pedestal do selo. Liberte os guardiões deste andar.';
@@ -887,7 +941,16 @@ function examine(x,y){
   if(ent?.type==='scroll')return 'Pergaminho que revela o mapa.';
   return ['Parede de pedra. Bloqueia a passagem.','Piso livre.','Piso coberto de musgo.'][state.grid[y][x]];
 }
-function advanceCooldowns(){
+function advanceCooldowns(watchingBefore=watchingHero()){
+  // Time advances only through player actions. Crossing the edge of sight grants
+  // one turn to take cover, even when a multi-step walking route was requested.
+  for(const foe of watchingHero()){
+    stopRoute();
+    if(watchingBefore.includes(foe)){
+      foe.alerted=true;
+      status((foe.type==='stairs'?world().boss:world().foe)+' viu você!');
+    }else status('Você entrou no campo de visão. Saia dele ou o monstro verá você no próximo turno.');
+  }
   const p=provisoes();
   if(state.difficulty>0)p.saciedade=Math.max(0,p.saciedade-1);
   state.cooldowns=state.cooldowns.map(turns=>Math.max(0,turns-1));
@@ -1010,7 +1073,7 @@ function resumeStage() {
   state = {depth:0,seals:[],...checkpoint, cooldowns:remainingCooldowns||[0,0,0,0], ...fields, seen:new Set(seen), path:[], mark:null};
   if(!state.entities.some(e=>e.type==='landing'))state.entities.push(...stairsForRoom());
   const migratedDoors=!Array.isArray(state.doors);
-  cameraCenter=null;furnishDoors();deck = remaining;
+  cameraCenter=null;furnishDoors();positionSentries(previousFoe);deck = remaining;
   revealNearby(); hud(); draw();
   if (victory) { win(); return; }
   if (opponent >= 0) {
@@ -1037,7 +1100,7 @@ function hud(){
   $('vital').value=state.health;
   $('health').textContent='♥ '+state.health+'/16';
   const foes=state.entities.filter(e=>e.type==='guardian');
-  const canPrepare=state.bag.some(Boolean) && foes.some(e=>!e.done && distance(e,state.hero)===2 && state.visible.has(id(e.x,e.y)));
+  const canPrepare=state.bag.some(Boolean) && foes.some(e=>!e.done && e.alerted && distance(e,state.hero)===2 && state.visible.has(id(e.x,e.y)));
   $('waitTurn').textContent=canPrepare?'Preparar golpe':'Esperar';
   $('waitTurn').title='Gaste um turno. Se um guardião se aproximar até você, seu primeiro golpe ganha +2.';
   $('progress').textContent='Guardiões '+foes.filter(e=>e.done).length+'/'+foes.length;
@@ -1111,7 +1174,7 @@ function encounter(ent,item=false){
   if(!item && !state.bag.some(Boolean)){
     fight=null;active=null;stopRoute();status('Pegue primeiro a arma colorida ao lado da entrada. Toque na arma para se aproximar.');return;
   }
-  if(!item){state.retreating=false;if(fight.boss)ent.alerted=true;}
+  if(!item)state.retreating=false;
   stopRoute();state.mark=ent;
   if(!reducedMotion.matches && !item){
     for(const name of [...biomeEffects[worldIndex()].slice(1),'energy-bullet-impact',...weaponEffects.filter((_,k)=>state.bag[k])])atlas(name);
@@ -1129,7 +1192,7 @@ function life(){
   $('heroHP').max=16;$('heroHP').value=state.health;$('heroLife').textContent=state.health+'/16';
   $('foeHP').max=active.maxHP||1;$('foeHP').value=fight.hp;$('enemyLife').textContent=fight.hp+'/'+active.maxHP;
 }
-function enemyIntent(){return intentFor(active,fight.turn,fight.hp);}
+function enemyIntent(){return active.alerted?intentFor(active,fight.turn,fight.hp):{name:'Passivo · ainda não viu você',damage:0};}
 function intentFor(foe,round,hp){
   const cycle=(round-1+worldIndex())%3;
   const bossBonus=foe.type==='stairs'?(hp<=foe.maxHP/2?2:1):0;
@@ -1261,10 +1324,11 @@ function renderAttacks(){
 function attack(k){
   if(!fight?.ready||fight.locked||(k>=0&&(!state.bag[k]||state.cooldowns[k]>0)))return;
   if(!inReach(k,active))return;
+  if(k===-2 && enemyIntent().damage<4)return;
+  active.alerted=true;
   const intent=enemyIntent();
   const distant=distance(state.hero,active)>1;
   const parry=k===-2;
-  if(parry && intent.damage<4)return;
   if(parry)fight.combo=0;
   fight.locked=true;
   $('escape').disabled=true;$('attacks').replaceChildren();

@@ -74,9 +74,10 @@ function openLockedDoor(door) {
       'O cadeado precisa de uma chave. Procure uma laje rachada que brilha no chão.');
     return;
   }
+  const watchingBefore=watchingHero();
   state.keys--;
   Object.assign(door,{locked:false,unlocked:true,open:true});
-  advanceCooldowns();revealNearby();
+  advanceCooldowns(watchingBefore);revealNearby();
   burst('key-unlock',door);tone([350,520]);
   status('Porta destrancada. Toque no piso para entrar.');
   const tracks=new Map();enemyTurn(false,tracks);hud();animateStep(state.hero,tracks);saveProgress();

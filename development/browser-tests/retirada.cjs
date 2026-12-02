@@ -40,7 +40,7 @@ async function verify(page) {
             const boss=isBoss(), foe=boss?state.entities[0]:guardians()[0];
             guardians().filter(e=>e!==foe).forEach(e=>e.done=true);
             state.hero={x:3,y:3};
-            Object.assign(foe,{x:4,y:3,hp:4,round:2,burn:1});
+            Object.assign(foe,{alerted:true,x:4,y:3,hp:4,round:2,burn:1});
             state.seals=[-1,1];revealNearby();encounter(foe);
             const hp=state.health;
             retreatTo({x:3,y:4});
@@ -62,7 +62,7 @@ async function verify(page) {
     startStage({floor:1,level:1,difficulty:1,bag:[1,0,0,0],gems:[0,0,0,0],potions:1,scrolls:1});
     state.hero={x:3,y:4};
     const foe=guardians()[0];
-    Object.assign(foe,{x:4,y:4,hp:3});
+    Object.assign(foe,{alerted:true,x:4,y:4,hp:3});
     guardians().filter(e=>e!==foe).forEach(e=>e.done=true);
     revealNearby();encounter(foe);draw();
   });
@@ -85,8 +85,8 @@ async function verify(page) {
     if (fight) leave();
     startStage({floor:1, level:2, difficulty:2, bag:[2,1,1,1], gems:[0,0,0,0], potions:0, scrolls:1});
     const [foe,other,...rest]=guardians();rest.forEach(e=>e.done=true);
-    Object.assign(foe,{x:3,y:3,hp:4,round:1});
-    Object.assign(other,{x:5,y:3,hp:5,round:1});
+    Object.assign(foe,{alerted:true,x:3,y:3,hp:4,round:1});
+    Object.assign(other,{alerted:true,x:5,y:3,hp:5,round:1});
     state.hero={x:4,y:3};revealNearby();encounter(foe);
     const before=JSON.stringify(state.hero);
     retreatTo({x:0,y:0});
@@ -108,7 +108,7 @@ async function verify(page) {
   // Pan during reading, then retreat by touch and return by the same stairs.
   await page.evaluate(()=>{
     startStage({floor:1,level:1,difficulty:0,bag:[1,0,0,0],gems:[0,0,0,0],potions:1,scrolls:1});
-    const foe=guardians()[0];Object.assign(foe,{x:4,y:4,hp:3});
+    const foe=guardians()[0];Object.assign(foe,{alerted:true,x:4,y:4,hp:3});
     state.hero={x:3,y:4};revealNearby();encounter(foe);draw();
   });
   const rect=await page.locator('#map').boundingBox();
