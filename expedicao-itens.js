@@ -1,6 +1,6 @@
 const suprimentos={
   comida:{nome:'Ração de viagem',palavra:'RAÇÃO',x:5,y:27,uso:'Recupera a saciedade. Comer consome um turno.'},
-  armadura:{nome:'Armadura de couro',palavra:'COURO',x:1,y:11,uso:'Equipada, absorve 1 ponto de cada golpe recebido.'},
+  armadura:{nome:'Armadura de couro',palavra:'COURO',x:1,y:11,uso:'Peitoral para equipar na forja do baú.'},
   anel:{nome:'Anel desconhecido',palavra:'ANEL',x:0,y:14,uso:'Equipe para descobrir o efeito.'}
 };
 const tiposDeAnel={
@@ -27,12 +27,12 @@ function provisoes(){
 }
 function efeitoDoAnel(p){return tiposDeAnel[p.aneis[p.anelEquipado]?.tipo];}
 function modificadorAtaque(){
-  const p=provisoes();return (efeitoDoAnel(p)?.ataque||0)-Number(state.difficulty>0 && p.saciedade===0);
+  const p=provisoes();return (efeitoDoAnel(p)?.ataque||0)+Number(poderAtivo('diamante'))-Number(state.difficulty>0 && p.saciedade===0);
 }
 function danoRecebido(golpe){
   if(golpe<=0)return 0;
   const p=provisoes();
-  return Math.max(0,golpe-Number(p.protecao)-(efeitoDoAnel(p)?.defesa||0));
+  return Math.max(0,golpe-defesaArmadura()-Number(poderAtivo('ferro'))-Number(golpe>=4 && poderAtivo('malha'))-(efeitoDoAnel(p)?.defesa||0));
 }
 function turnoDaMochila(mensagem,descoberta=false){
   close($('chest'));stopRoute();advanceCooldowns();
@@ -66,15 +66,12 @@ function linhaDeSuprimento(box,tipo,nome,uso,botao,anelVisivel=null){
 }
 function listarProvisoes(){
   const p=provisoes(),box=$('lootList');
-  for(const tipo of ['comida','armadura']){
-    if(!p[tipo])continue;
-    const item=suprimentos[tipo];
-    const usar=botaoDaMochila(tipo==='comida'?'Comer':p.protecao?'Retirar':'Equipar',()=>{
-      if(tipo==='comida'){if(p.comida<1)return;p.comida--;p.saciedade=61;}
-      else p.protecao=!p.protecao;
-      turnoDaMochila(tipo==='comida'?'Você comeu uma ração.':item.nome+(p.protecao?' em uso.':' guardada.'));
-    },tipo==='comida' && p.saciedade>=60);
-    linhaDeSuprimento(box,tipo,item.nome+(tipo==='comida'?' × '+p.comida:''),item.uso,usar);
+  if(p.comida){
+    const usar=botaoDaMochila('Comer',()=>{
+      if(p.comida<1)return;
+      p.comida--;p.saciedade=61;turnoDaMochila('Você comeu uma ração.');
+    },p.saciedade>=60);
+    linhaDeSuprimento(box,'comida',suprimentos.comida.nome+' × '+p.comida,suprimentos.comida.uso,usar);
   }
   p.aneis.forEach((anel,indice)=>{
     const efeito=tiposDeAnel[anel.tipo], equipado=p.anelEquipado===indice;

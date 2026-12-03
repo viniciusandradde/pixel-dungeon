@@ -303,7 +303,7 @@ function watchingHero(){
     const [dx,dy]=directions[foe.look];
     const x=state.hero.x-foe.x,y=state.hero.y-foe.y;
     const forward=x*dx+y*dy,sideways=Math.abs(x*dy-y*dx);
-    return forward>0 && sideways<=forward && Math.hypot(x,y)<=4.25 && clearLine(foe.x,foe.y);
+    return forward>0 && sideways<=forward && Math.hypot(x,y)<=(poderAtivo('obsidiana')?2.25:4.25) && clearLine(foe.x,foe.y);
   });
 }
 function vigilanceLabel(foe){
@@ -579,6 +579,7 @@ function drawHero(x,y){
   paintPixels(heroFeet,colors,1+Math.round(stride*2),5-Math.round(stride));
   if(!walking&&!striking&&!reducedMotion.matches)ctx.translate(0,Math.sin(now/520)*.30);
   paintPixels(adventurer,colors,-8,-10);
+  vestirHeroi(reducedMotion.matches?0:now,stride);
   ctx.translate(3+Math.round(swing*reach),2+Math.round(stride));
   const resting=k===0?-.98:k===2?-.76:0;
   const rotation=k===0?angle+.55:k===2||k===1?angle:0;
@@ -952,7 +953,9 @@ function advanceCooldowns(watchingBefore=watchingHero()){
     }else status('Você entrou no campo de visão. Saia dele ou o monstro verá você no próximo turno.');
   }
   const p=provisoes();
-  if(state.difficulty>0)p.saciedade=Math.max(0,p.saciedade-1);
+  const f=oficina();
+  f.ritmo=(f.ritmo+1)%3;
+  if(state.difficulty>0 && !(poderAtivo('couro') && f.ritmo===0))p.saciedade=Math.max(0,p.saciedade-1);
   state.cooldowns=state.cooldowns.map(turns=>Math.max(0,turns-1));
 }
 function inReach(k,foe){
@@ -1112,6 +1115,8 @@ function hud(){
 }
 let fight=null, timer=0;
 function loot(ent){
+  if(ent.done)return;
+  const material=receberMaterial(ent.type==='gem'?4:3);
   const held=heldKind();
   const k=ent.kind, previousLevel=state.bag[k];
   if(ent.type==='gem')state.gems[k]++;
@@ -1122,7 +1127,7 @@ function loot(ent){
   reward(previousLevel && state.bag[k]>previousLevel?'upgrade':'loot',ent,gear[k].color);
   burst(previousLevel && state.bag[k]>previousLevel?'firework-burst':'treasure-chest-open',ent);
   ent.done=true;if(state.bag[k]===10)unlockFeat(2);effect('coin');
-  status(state.bag[k]?gear[k].name+' no baú · nível '+state.bag[k]+(!previousLevel?' · Segure o ícone por 4 segundos para preparar.':''):'Fragmento de '+gear[k].element+' guardado no baú.');
+  status((state.bag[k]?gear[k].name+' no baú · nível '+state.bag[k]+(!previousLevel?' · Segure o ícone por 4 segundos para preparar.':''):'Fragmento de '+gear[k].element+' guardado no baú.')+' '+material);
   hud();draw();saveProgress();
 }
 function interact(){
@@ -1162,7 +1167,8 @@ function collectTreasure(ent){
   if(suprimentos[ent.type]){
     const p=provisoes();
     if(ent.type==='anel')p.aneis.push({tipo:ent.tipoAnel||'forca',identificado:false});
-    else p[ent.type]=ent.type==='comida'?p.comida+1:1;
+    else if(ent.type==='armadura')receberPeitoral();
+    else p.comida++;
   }else if(ent.type==='potion')state.potions++;else state.scrolls++;
   reward('loot',ent,ent.type==='potion'?'#ffaea1':'#ffdfa2');
   effect('coin');hud();draw();status(ent.type==='anel'?'Anel desconhecido guardado no baú.':'Item recolhido!');saveProgress();
@@ -1337,8 +1343,8 @@ function attack(k){
   fight.primed=parry;
   fight.burn=Math.max(0,fight.burn-1);
   advanceCooldowns();
-  if(k>=0)state.cooldowns[k]=gear[k].cool;
-  if(k===0)fight.burn=2;
+  if(k>=0)state.cooldowns[k]=gear[k].cool-Number(k===1 && poderAtivo('cobre'));
+  if(k===0)fight.burn=poderAtivo('netherita')?3:2;
   if(k>=0)state.equipped=k;
   const hpBefore=fight.hp;
   fight.hp=Math.max(0,fight.hp-damage);active.hp=fight.hp;life();
@@ -1354,6 +1360,8 @@ function attack(k){
     main.classList.remove('supreme');
     if(!fight.hp){
       const boss=fight.boss;
+      const material=receberMaterial(boss?5:2);
+      if(poderAtivo('ouro'))state.health=Math.min(16,state.health+2);
       const keyCarrier=active.hasKey;
       reward('release',active,worldMotes[worldIndex()][1]);
       burst('soul-release',active,1.7,730);
@@ -1364,7 +1372,7 @@ function attack(k){
       if(boss)win();
       else{
         if(complete() && (state.depth || !missingSeals()))burst('key-unlock',state.hero);
-        status(keyCarrier?'O guardião deixou uma chave de ferro. Ela está no seu baú.':'Guardião libertado! Continue explorando.');
+        status((keyCarrier?'O guardião deixou uma chave de ferro.':'Guardião libertado!')+' '+material);
       }
       return;
     }
@@ -1474,7 +1482,7 @@ $('bag').onclick=()=>{
     },heldKind()===i));
     $('lootList').append(row);
   });
-  listarProvisoes();showMedals();
+  listarProvisoes();mostrarForja();showMedals();
   show($('chest'));
 };
 $('closeBag').onclick=()=>close($('chest'));

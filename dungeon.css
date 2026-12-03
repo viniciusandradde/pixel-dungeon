@@ -62,3 +62,12 @@ button[data-arma]{touch-action:manipulation;user-select:none;-webkit-touch-callo
 button[data-arma].preparando{box-shadow:inset 0 -3px #a4b8bb}
 #belt button.arma-azul,#attacks button.arma-azul{background:#164d86;border-color:#8cd8ff;outline:2px solid #68c7ff;outline-offset:-2px;box-shadow:inset 0 0 7px #478dd6}
 button.arma-azul canvas{filter:drop-shadow(0 0 2px #91d4ff)}
+
+#forja{border:1px solid #596763;padding:.65rem;margin:.6rem 0;background:#1c2a2b}
+#forja summary{color:#ffe1a6;cursor:pointer;font-weight:bold;padding:.25rem}
+#forja select{background:#203234;color:#ffdfab;padding:.45rem;border:1px solid #708078;font:inherit}
+#forja p{font-size:.88rem;line-height:1.4}
+#receitas canvas{width:38px;height:38px;image-rendering:pixelated}
+#chest{max-height:86dvh;overflow-y:auto}
+
+#salvarApp{margin:12px 0;text-align:left}#salvarApp small{display:block;margin-top:.5rem;line-height:1.45}#instalarApp:not([hidden]){display:block;margin-top:.5rem}
