@@ -3,7 +3,7 @@ Copyright Shattered Pixel Dungeon: 2014–2026 Evan Debenham. Pixel Dungeon: 201
 GPL v3. Consulte LICENSE.txt neste diretório.
 
 Código correspondente completo, incluindo o port de navegador e as modificações educacionais:
-https://github.com/viniciusandradde/pixel-dungeon/tree/c08aa045ca9b66359f08af4b4f9042cfaaf75002
+https://github.com/viniciusandradde/pixel-dungeon/tree/65f144e6a68438de26ac5d465ed2c775d2ca9102
 Download do código:
-https://github.com/viniciusandradde/pixel-dungeon/archive/c08aa045ca9b66359f08af4b4f9042cfaaf75002.zip
+https://github.com/viniciusandradde/pixel-dungeon/archive/65f144e6a68438de26ac5d465ed2c775d2ca9102.zip
 Compilação: consulte web/LEIA-ME.md e web/build-pages.sh no código correspondente.

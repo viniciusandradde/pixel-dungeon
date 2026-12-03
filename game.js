@@ -1245,8 +1245,19 @@ function intentFor(foe,round,hp){
   if(cycle===2)return {name:'Recuperando o fôlego',damage:0};
   return {name:alcanceInimigo(foe)>1?'Disparo':'Golpe rápido',damage:2+bossBonus+state.difficulty};
 }
+function atualizarProva(tesouro){
+  if(active!==tesouro || !fight?.item || tesouro.done)return;
+  mostrarChances($('chancesItem'),tesouro.prova);
+  if(tesouro.prova.erros.length<2){saveProgress();return;}
+  tesouro.done=true;state.mark=null;
+  leave();
+  const aviso='As duas chances acabaram. O item desapareceu.';
+  status(aviso);speak(aviso);
+}
 function beginTurn(){
   const item=fight.item;
+  if(item)active.prova??={erros:[]};
+  mostrarChances($('chancesItem'),item?active.prova:null);
   fight.ready=!item&&state.level!==1;
   const investigar=item && state.level===2;
   $('quiz').hidden=!investigar;
@@ -1267,10 +1278,13 @@ function beginTurn(){
   if(investigar){
     active.pergunta??=proximoDesafio(state.estudos??={});
     const tesouro=active;
-    montarDesafio($('quiz'),tesouro.pergunta,()=>{
-      if(active!==tesouro || !fight?.item)return;
-      unlockFeat(0);leave();collectTreasure(tesouro);
-    },speak);
+    montarDesafio($('quiz'),tesouro.pergunta,tesouro.prova,{
+      atualizar:()=>atualizarProva(tesouro),narrar:speak,
+      receber:()=>{
+        if(active!==tesouro || !fight?.item || tesouro.done)return;
+        unlockFeat(0);leave();collectTreasure(tesouro);
+      }
+    });
     $('attacks').replaceChildren();saveProgress();return;
   }
   if(item){
@@ -1286,7 +1300,7 @@ function beginTurn(){
     fight.spoken='Qual é a primeira letra de '+w[0]+'? Toque nela.';
     life();
   }
-  fight.attempts=0;
+  if(item && active.prova.erros.length)$('feedback').textContent='Resta uma chance. A palavra começa com '+fight.answer[0]+'.';
   $('prompt').textContent=fight.prompt;
   $('entry').hidden=!item;
   $('entry').disabled=!item;
@@ -1332,11 +1346,15 @@ $('spell').onsubmit=e=>{
   e.preventDefault();
   if(!fight?.item||state.level!==3||fight.locked)return;
   const value=$('entry').value.trim().normalize('NFC').toLocaleUpperCase('pt-BR');
+  if(!value){$('entry').focus();return;}
   if(value!==fight.answer){
-    fight.attempts++;
-    const hint=fight.attempts===1?'Começa com '+fight.answer[0]+' e tem '+fight.answer.length+' letras.':'Leia devagar: '+[...fight.answer].join(' · ')+'.';
-    $('feedback').textContent=hint;
-    speak(hint);$('entry').select();return;
+    active.prova.erros.push(null);
+    atualizarProva(active);
+    if(fight?.item){
+      const hint='Resta uma chance. Começa com '+fight.answer[0]+' e tem '+fight.answer.length+' letras.';
+      $('feedback').textContent=hint;speak(hint);$('entry').select();
+    }
+    return;
   }
   unlockFeat(0);
   const ent=active;

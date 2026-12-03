@@ -80,3 +80,5 @@ button.arma-azul canvas{filter:drop-shadow(0 0 2px #91d4ff)}
 @media(max-width:500px){#looks{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}}
 
 .relic-card.weapon-card{flex-wrap:wrap}.weapon-card>div{flex:1;min-width:9em}.weapon-card .reparo{flex-basis:100%;white-space:normal}
+
+.chances-item{grid-column:1/-1;color:#ffaeaa;font-weight:700;line-height:1.4;margin:.35rem 0}.chances-item[hidden]{display:none}
