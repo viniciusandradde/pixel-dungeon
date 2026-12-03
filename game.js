@@ -1064,6 +1064,9 @@ function saveProgress() {
   const scene = {doors:state.doors,keys:state.keys,retreating:!!state.retreating,provisoes:state.provisoes,estudos:state.estudos,depth:state.depth,seals:state.seals,grid, hero, entities, word, icon, clue, health, bag, gems, potions, scrolls,
     armaAzul:state.armaAzul,armaPendente:fight?.armaPendente,equipped:heldKind(), facing:state.facing, cooldowns:state.cooldowns, seen:[...state.seen], deck, victory:$('victory').open,
     opponent:fight ? entities.indexOf(active) : -1, ready:fight?.ready || false};
+  storeScene(scene);
+}
+function storeScene(scene){
   try { localStorage.setItem(saveKey, JSON.stringify({...checkpoint, chambers, scene})); } catch {}
 }
 
@@ -1081,7 +1084,9 @@ function resumeStage() {
   if (victory) { win(); return; }
   if (opponent >= 0) {
     const ent = state.entities[opponent];
-    encounter(ent, (['relic','gem','potion','scroll'].includes(ent.type)||!!suprimentos[ent.type]));
+    const item=['relic','gem','potion','scroll'].includes(ent.type)||!!suprimentos[ent.type];
+    if(item && state.level===1){collectTreasure(ent);return;}
+    encounter(ent,item);
     if(fight && !fight.item && Number.isInteger(armaPendente))fight.armaPendente=armaPendente;
     if (ready && fight && !fight.item) {
       fight.ready = true; $('spell').hidden = true; renderAttacks();
@@ -1573,7 +1578,31 @@ film.onerror=()=>{
   $('play').textContent='Pausar';
   frameId=requestAnimationFrame(playIllustrations);
 };
+const profileKey=saveKey+'-perfil';
+const profileButtons=[...document.querySelectorAll('#profiles [data-level]')];
 let chosenLevel;
+try {
+  const stored=Number(localStorage.getItem(profileKey));
+  if(profileButtons.some(b=>Number(b.dataset.level)===stored))chosenLevel=stored;
+} catch {}
+function rememberProfile(level){
+  chosenLevel=level;
+  try{localStorage.setItem(profileKey,String(level));}catch{}
+}
+// A campanha de versões anteriores já contém a escolha feita pelo jogador.
+if(!chosenLevel && checkpoint)rememberProfile(checkpoint.level);
+function applyProfile(level){
+  if(!checkpoint || checkpoint.level===level)return;
+  checkpoint.level=level;
+  if(state){
+    state.level=level;
+    saveProgress();
+  }else{
+    if(savedScene){savedScene.ready=false;delete savedScene.armaPendente;}
+    storeScene(savedScene);
+  }
+}
+if(chosenLevel)applyProfile(chosenLevel);
 const subtitles=[[0,'Era uma vez uma biblioteca que guardava onze mundos.'],[3.3,'Numa noite de vento, um filhote de dragão tentou ler seu próprio nome.'],[8,'Espirrou tinta, e as páginas voaram para a masmorra.'],[11.5,'Luma, a coruja, abriu um baú vazio. “Leve-o com você”, pediu.'],[16.3,'Cada palavra encontrada acende um caminho.'],[19.5,'No fim do livro, alguém ainda espera ouvir seu nome.']];
 film.ontimeupdate=()=>{$('caption').textContent=subtitles.filter(([t])=>t<=film.currentTime).at(-1)[1];};
 film.onplay=()=>$('play').textContent='Pausar';
@@ -1606,8 +1635,7 @@ function finishOpening(){
   film.load();
   startAdventure();
 }
-document.querySelectorAll('[data-level]').forEach(b=>b.onclick=()=>{
-  chosenLevel=Number(b.dataset.level);
+function beginAdventure(){
   close($('start'));
   if(hasSeenOpening()){startAdventure();return;}
   show($('opening'));
@@ -1616,9 +1644,16 @@ document.querySelectorAll('[data-level]').forEach(b=>b.onclick=()=>{
   film.muted=!audio;
   film.src='assets/prologo.mp4';
   film.play().catch(()=>{if($('opening').open&&!illustrated)$('play').textContent='Assistir';});
-});
+}
 $('begin').onclick=finishOpening;
-function menu(){
+function renderProfileMenu(editing=false){
+  const picking=editing || !chosenLevel;
+  $('profiles').hidden=!picking;
+  $('playOptions').hidden=picking;
+  $('cancelProfile').hidden=!chosenLevel;
+  const selected=profileButtons.find(b=>Number(b.dataset.level)===chosenLevel);
+  $('profileLabel').textContent=picking?'Escolha seu perfil para explorar com Luma.':'Perfil · '+selected.querySelector('strong').textContent;
+  for(const button of profileButtons)button.setAttribute('aria-pressed',String(button===selected));
   const progress=state || checkpoint;
   $('resume').hidden=!progress;
   if(progress){
@@ -1626,11 +1661,33 @@ function menu(){
     const phase=(progress.floor-1)%stagesPerWorld+1;
     $('resume').textContent='Continuar · '+worlds[worldNumber].name+' · Fase '+phase;
   }
+  $('newAdventure').textContent=progress?'Nova aventura':'Jogar';
+}
+function menu(){
+  renderProfileMenu();
   show($('start'));
 }
+profileButtons.forEach(button=>button.onclick=()=>{
+  const first=!chosenLevel;
+  const level=Number(button.dataset.level);
+  rememberProfile(level);
+  applyProfile(level);
+  if(first && !checkpoint){beginAdventure();return;}
+  renderProfileMenu();
+  (checkpoint?$('resume'):$('newAdventure')).focus();
+});
+$('changeProfile').onclick=()=>{
+  renderProfileMenu(true);
+  profileButtons.find(b=>Number(b.dataset.level)===chosenLevel)?.focus();
+};
+$('cancelProfile').onclick=()=>{renderProfileMenu();$('changeProfile').focus();};
+$('newAdventure').onclick=()=>{
+  if(checkpoint && !window.confirm('Começar na primeira fase e substituir a aventura atual?'))return;
+  beginAdventure();
+};
 $('menu').onclick=menu;
 $('resume').onclick=()=>{close($('start'));if(!state&&checkpoint)resumeStage();};
-document.querySelectorAll('dialog').forEach(d=>d.oncancel=e=>{e.preventDefault();if(d===$('chest'))close(d);if(d===$('start')&&state)close(d);if(d===$('combat'))disengage();});
+document.querySelectorAll('dialog').forEach(d=>d.oncancel=e=>{e.preventDefault();if(d===$('chest'))close(d);if(d===$('start')){if(chosenLevel && !$('profiles').hidden)$('cancelProfile').click();else if(state)close(d);}if(d===$('combat'))disengage();});
 showLooks();
 new ResizeObserver(draw).observe(canvas);
 menu();
