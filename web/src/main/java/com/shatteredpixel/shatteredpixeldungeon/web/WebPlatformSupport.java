@@ -28,14 +28,18 @@ import java.util.HashMap;
 public class WebPlatformSupport extends PlatformSupport {
 
 	@JSFunctor
-	public interface Decision extends JSObject { void answer(boolean correct); }
+	public interface Decision extends JSObject { void answer(int outcome); }
 
-	@JSBody(params={"done"}, script="return typeof window.desafioDoBau === 'function' && window.desafioDoBau(done);")
-	private static native boolean requestPuzzle(Decision done);
+	@JSFunctor
+	public interface Record extends JSObject { void save(String state); }
+
+	@JSBody(params={"saved","record","done"}, script="return typeof window.desafioDoBau === 'function' && window.desafioDoBau(saved,record,done);")
+	private static native boolean requestPuzzle(String saved, Record record, Decision done);
 
 	@Override
-	public boolean challengeChest(Runnable open, Runnable cancel) {
-		return requestPuzzle(correct -> Gdx.app.postRunnable(correct ? open : cancel));
+	public boolean challengeChest(String saved, java.util.function.Consumer<String> store, Runnable open, Runnable cancel, Runnable lose) {
+		return requestPuzzle(saved, value -> Gdx.app.postRunnable(() -> store.accept(value)),
+				outcome -> Gdx.app.postRunnable(outcome == 1 ? open : outcome == 2 ? lose : cancel));
 	}
 
 	private static FreeTypeFontGenerator basicFontGenerator;

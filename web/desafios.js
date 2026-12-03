@@ -68,7 +68,15 @@ function proximoDesafio(progresso){
   return {area,indice};
 }
 
-function montarDesafio(host, referencia, receber, narrar, acao='Recolher tesouro'){
+function mostrarChances(alvo,prova){
+  alvo.hidden=!prova;
+  if(!prova)return;
+  const restantes=2-prova.erros.length;
+  alvo.textContent='Chances do item  '+'♥'.repeat(restantes)+'♡'.repeat(2-restantes);
+  alvo.setAttribute('aria-label',restantes===1?'1 chance restante para este item':restantes+' chances restantes para este item');
+}
+
+function montarDesafio(host, referencia, prova, {atualizar,receber,narrar,acao='Recolher tesouro'}){
   const [pergunta,certa,segunda,terceira,pista,explicacao]=disciplinas[referencia.area][referencia.indice];
   const titulo=document.createElement('strong'), enunciado=document.createElement('p'), opcoes=document.createElement('div');
   const feedback=document.createElement('p'), ouvir=document.createElement('button');
@@ -77,20 +85,31 @@ function montarDesafio(host, referencia, receber, narrar, acao='Recolher tesouro
   feedback.setAttribute('role','status');
   ouvir.type='button';ouvir.textContent='Ouvir pergunta';ouvir.onclick=()=>narrar(pergunta);
   host.replaceChildren(titulo,enunciado,opcoes,feedback,ouvir);
-  const respostas=[certa,segunda,terceira];
-  for(let i=respostas.length-1;i>0;i--){
-    const j=Math.floor(Math.random()*(i+1));[respostas[i],respostas[j]]=[respostas[j],respostas[i]];
+  function mostrarPremio(){
+    feedback.textContent=explicacao;ouvir.hidden=true;
+    const recolher=document.createElement('button');recolher.type='button';recolher.className='primary';
+    recolher.textContent=acao;recolher.onclick=()=>{recolher.disabled=true;receber();};
+    opcoes.replaceChildren();host.append(recolher);recolher.focus();
   }
-  for(const resposta of respostas){
-    const b=document.createElement('button');b.type='button';b.textContent=resposta;opcoes.append(b);
+  if(prova.resolvida){mostrarPremio();return;}
+  const respostas=[certa,segunda,terceira], ordem=[0,1,2];
+  for(let i=ordem.length-1;i>0;i--){
+    const j=Math.floor(Math.random()*(i+1));[ordem[i],ordem[j]]=[ordem[j],ordem[i]];
+  }
+  if(prova.erros.length)feedback.textContent='Resta uma chance. '+pista;
+  for(const indice of ordem){
+    const b=document.createElement('button');b.type='button';b.textContent=respostas[indice];opcoes.append(b);
+    b.disabled=prova.erros.includes(indice);
     b.onclick=()=>{
-      if(resposta!==certa){
-        b.disabled=true;feedback.textContent=pista;narrar(pista);return;
+      if(b.disabled || prova.resolvida || prova.erros.length>=2 || !host.contains(b))return;
+      if(indice!==0){
+        b.disabled=true;prova.erros.push(indice);atualizar();
+        if(prova.erros.length===1){
+          feedback.textContent='Resta uma chance. '+pista;narrar(feedback.textContent);
+        }
+        return;
       }
-      feedback.textContent=explicacao;narrar(explicacao);ouvir.hidden=true;
-      const recolher=document.createElement('button');recolher.type='button';recolher.className='primary';
-      recolher.textContent=acao;recolher.onclick=()=>{recolher.disabled=true;receber();};
-      opcoes.replaceChildren();host.append(recolher);recolher.focus();
+      prova.resolvida=true;atualizar();mostrarPremio();narrar(explicacao);
     };
   }
 }

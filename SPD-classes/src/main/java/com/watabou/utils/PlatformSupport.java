@@ -39,7 +39,7 @@ import java.util.HashMap;
 public abstract class PlatformSupport {
 
 	/** Browser editions may suspend the chest interaction until a learning prompt closes. */
-	public boolean challengeChest(Runnable open, Runnable cancel) { return false; }
+	public boolean challengeChest(String saved, java.util.function.Consumer<String> store, Runnable open, Runnable cancel, Runnable lose) { return false; }
 
 	
 	public abstract void updateDisplaySize();

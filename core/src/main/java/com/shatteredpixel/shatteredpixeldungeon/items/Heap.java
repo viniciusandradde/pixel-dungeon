@@ -74,6 +74,7 @@ public class Heap implements Bundlable {
 	public int pos = 0;
 	
 	public ItemSprite sprite;
+	public String chestPuzzle;
 	public boolean seen = false;
 	public boolean haunted = false;
 	public boolean autoExplored = false; //used to determine if this heap should count for exploration bonus
@@ -430,6 +431,7 @@ public class Heap implements Bundlable {
 	@Override
 	public void restoreFromBundle( Bundle bundle ) {
 		pos = bundle.getInt( POS );
+		chestPuzzle = bundle.contains("chest_puzzle") ? bundle.getString("chest_puzzle") : null;
 		seen = bundle.getBoolean( SEEN );
 		type = Type.valueOf( bundle.getString( TYPE ) );
 		
@@ -456,6 +458,7 @@ public class Heap implements Bundlable {
 	@Override
 	public void storeInBundle( Bundle bundle ) {
 		bundle.put( POS, pos );
+		if (chestPuzzle != null) bundle.put("chest_puzzle", chestPuzzle);
 		bundle.put( SEEN, seen );
 		bundle.put( TYPE, type );
 		bundle.put( ITEMS, items );

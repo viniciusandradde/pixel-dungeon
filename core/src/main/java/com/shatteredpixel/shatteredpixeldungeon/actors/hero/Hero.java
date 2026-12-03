@@ -1241,7 +1241,23 @@ public class Hero extends Char {
 
 					sprite.operate( dst );
 				};
-				if (!Game.platform.challengeChest(open, this::ready)) open.run();
+				Runnable saveChest = () -> {
+					try {
+						Dungeon.saveAll();
+					} catch (java.io.IOException ex) {
+						Game.reportException(ex);
+					}
+				};
+				Runnable lose = () -> {
+					heap.destroy();
+					GLog.w("As duas chances acabaram. O tesouro desapareceu.");
+					ready();
+					saveChest.run();
+				};
+				if (!Game.platform.challengeChest(heap.chestPuzzle, saved -> {
+					heap.chestPuzzle = saved;
+					saveChest.run();
+				}, open, this::ready, lose)) open.run();
 				
 			} else {
 				ready();
