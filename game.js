@@ -462,10 +462,10 @@ function paintSprite(context, matrix, colors, x, y, side) {
   }));
 }
 const looks=[
-  {name:'Mensageira',cloak:'#68d9b0',trim:'#3a776d',face:'#d5ab83'},
-  {name:'Copista',cloak:'#84aafb',trim:'#354d88',face:'#a77959'},
-  {name:'Alquimista',cloak:'#e7ba70',trim:'#866a37',face:'#d3b49e'},
-  {name:'Arquivista',cloak:'#c08edc',trim:'#704988',face:'#986548'}
+  {name:'Íris',title:'Guardiã do Bosque',cloak:'#68d9b0',trim:'#3a776d',face:'#d5ab83'},
+  {name:'Nilo',title:'Caçador de Runas',cloak:'#84aafb',trim:'#354d88',face:'#a77959'},
+  {name:'Astra',title:'Mestra das Brasas',cloak:'#e7ba70',trim:'#866a37',face:'#d3b49e'},
+  {name:'Ravi',title:'Mago da Tinta',cloak:'#c08edc',trim:'#704988',face:'#986548'}
 ];
 const feats=[
   ['Primeira página','Acerte um desafio de letras.'],
@@ -499,7 +499,9 @@ function heroColors(){
 function showLooks(){
   const portraits=$('looks');portraits.replaceChildren();
   looks.forEach((look,i)=>{
-    const b=document.createElement('button');b.append(card(i),look.name);
+    const b=document.createElement('button'),nome=document.createElement('strong'),titulo=document.createElement('small');
+    nome.textContent=look.name;titulo.textContent=look.title;
+    b.append(card(i),nome,titulo);b.setAttribute('aria-label',look.name+' · '+look.title);
     b.setAttribute('aria-pressed',String(i===appearance));
     b.onclick=()=>{appearance=i;storeCollection();showLooks();portraits.children[i].focus();draw();};
     portraits.append(b);

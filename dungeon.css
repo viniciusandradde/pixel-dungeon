@@ -53,7 +53,7 @@ dialog{border:1px solid #89764e;border-top:3px solid #b79a63;border-radius:9px;b
 @media(prefers-reduced-motion:no-preference){#passage.crossing{animation:crossing .52s both}@keyframes crossing{0%,100%{opacity:0}38%,62%{opacity:1}}}
 @media(min-width:651px){.actions:has(#belt:not([hidden])){grid-template-columns:auto repeat(4,1fr)}}
 #quiz{grid-column:1/-1}.quiz strong{color:#ffd492}.quiz p{margin:.4rem 0;line-height:1.35}.quiz-opcoes{display:grid;gap:.3rem}.quiz-opcoes button{text-align:left;min-height:42px;white-space:normal}.quiz [role=status]{color:#f4d3a2}
-.classico{display:block;margin:.65rem 0;padding:.7rem .9rem;border:1px solid #ac8f50;background:#33372a;color:#ffe0a0;text-align:left;text-decoration:none;border-radius:4px}.classico small{display:block;margin-top:.25rem;color:#e4dcca}.relic-card button{margin-left:auto;flex-shrink:0}.relic-card canvas{image-rendering:pixelated;flex-shrink:0}
+.relic-card button{margin-left:auto;flex-shrink:0}.relic-card canvas{image-rendering:pixelated;flex-shrink:0}
 
 #centerHero{position:absolute;right:9px;bottom:9px;min-height:40px;padding:.35rem .7rem;background:#172325ed;color:#ffe4ad}
 #map{touch-action:none}
@@ -71,3 +71,10 @@ button.arma-azul canvas{filter:drop-shadow(0 0 2px #91d4ff)}
 #chest{max-height:86dvh;overflow-y:auto}
 
 #salvarApp{margin:12px 0;text-align:left}#salvarApp small{display:block;margin-top:.5rem;line-height:1.45}#instalarApp:not([hidden]){display:block;margin-top:.5rem}
+
+.curiosidades{display:flex;align-items:center;gap:.4rem;min-height:3.3em;margin:.4rem 0;text-align:left}
+#curiosidade{flex:1;margin:0;color:#e9d5a7;line-height:1.4}
+#pausarCuriosidades{background:transparent;color:#d2c8b4;border:0;box-shadow:none;padding:.3rem;min-width:32px;min-height:36px}
+
+#looks button{min-width:0;white-space:normal}#looks small{line-height:1.2;margin-top:2px}
+@media(max-width:500px){#looks{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}}
