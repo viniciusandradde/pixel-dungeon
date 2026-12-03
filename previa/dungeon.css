@@ -78,3 +78,5 @@ button.arma-azul canvas{filter:drop-shadow(0 0 2px #91d4ff)}
 
 #looks button{min-width:0;white-space:normal}#looks small{line-height:1.2;margin-top:2px}
 @media(max-width:500px){#looks{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}}
+
+.relic-card.weapon-card{flex-wrap:wrap}.weapon-card>div{flex:1;min-width:9em}.weapon-card .reparo{flex-basis:100%;white-space:normal}

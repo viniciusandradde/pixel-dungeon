@@ -185,17 +185,18 @@ function newFloor() {
   }
   const spots = shuffle(rooms.slice(1).flatMap(({x,y,w,h}) =>
     Array.from({length:w*h}, (_, i) => ({x:x+i%w,y:y+Math.floor(i/w)}))));
-  const kind=(state.floor-1)%gear.length;
-  const encounters=1+(stage()%3===0?1:0);
-  state.entities=[{...centers[5],type:'stairs'}, {x:3,y:2,type:'owl'},
-    {x:2,y:3,type:'relic',kind}, {type:'guardian',maxHP:5+Math.floor(stage()/4)+Math.min(8,worldIndex())}];
-  if(state.floor===1 && state.depth===0) Object.assign(state.entities[3],{x:5,y:3});
-  if(encounters===2) state.entities.push({type:'guardian',maxHP:6});
-  for(let i=0;i<state.difficulty+(state.depth===-1?1:0);i++)state.entities.push({type:'guardian',maxHP:5+worldIndex()});
-  for(const foe of guardians())foe.maxHP+=state.difficulty*2+Math.abs(state.depth);
-  state.entities.push(...stairsForRoom());
-  state.entities.push({type:'gem',kind},{type:'gem',kind},{type:'relic',kind:(kind+1)%4},{type:'potion'},{type:'scroll'});
-  state.entities.push({type:'comida'},(state.floor+Math.abs(state.depth))%2?{type:'armadura'}:{type:'anel',tipoAnel:sortearAnel()});
+  state.entities=[{...centers[5],type:'stairs'}, {x:3,y:2,type:'owl'},...stairsForRoom()];
+  const primeiro=state.floor===1 && state.depth===0;
+  if(primeiro && !state.bag.some(Boolean))state.entities.push({x:2,y:3,type:'relic',kind:0});
+  const quantidade=3+state.difficulty+Number(state.depth<0)+Number(stage()%3===0);
+  for(let i=0;i<quantidade;i++){
+    const foe={type:'guardian'};
+    prepararGuardiao(foe,i,true);
+    if(primeiro && i<2)Object.assign(foe,i===0?{x:5,y:3}:{x:4,y:4});
+    state.entities.push(foe);
+  }
+  state.entities.push({type:'potion'},{type:'scroll'},{type:'comida'});
+  if(Math.random()<.20)state.entities.push({type:'armadura'});
   for(const ent of state.entities.filter(e=>e.x===undefined)){
     let spot=spots.pop(); if(same(spot,centers[5]))spot=spots.pop();Object.assign(ent,spot);
   }
@@ -283,6 +284,23 @@ function sentries(){
   return foes;
 }
 function positionSentries(previousOpponent){
+  // Salas antigas mantêm a vida e os guardiões já vencidos.
+  const antigos=state.entities.filter(e=>e.type==='guardian');
+  if(antigos.length && antigos.every(e=>!e.especie) && antigos.some(e=>!e.done)){
+    const livres=[];
+    for(let y=1;y<rows-1;y++)for(let x=1;x<cols-1;x++){
+      const p={x,y};
+      if(state.grid[y][x] && distance(p,state.hero)>3 && !doorAt(x,y) &&
+          !state.entities.some(e=>same(e,p)))livres.push(p);
+    }
+    const vagas=shuffle(livres);
+    while(antigos.length<3 && vagas.length){
+      const foe={...vagas.pop(),type:'guardian'};
+      prepararGuardiao(foe,antigos.length,true);
+      antigos.push(foe);state.entities.push(foe);
+    }
+  }
+  antigos.forEach((foe,i)=>{if(!especies.has(foe.especie))prepararGuardiao(foe,i,false);});
   for(const foe of sentries()){
     if(Number.isInteger(foe.look))continue;
     // Face an accessible approach, preferentially toward the entrance.
@@ -320,12 +338,12 @@ function enemyTurn(waiting, tracks) {
     const initialDistance=distance(foe,state.hero);
     const adjacent=initialDistance===1 && cornerOpen(foe,state.hero);
     if(state.retreating){pursued=true;stopRoute();}
-    const bossAttack=foe===boss && initialDistance<=3 && clearLine(foe.x,foe.y);
+    const bossAttack=alcanceInimigo(foe)>1 && initialDistance<=alcanceInimigo(foe) && clearLine(foe.x,foe.y);
     if(!fight && (adjacent || bossAttack)){
       const intent=intentFor(foe,foe.round||1,foe.hp??foe.maxHP);
       foe.round=(foe.round||1)+1;
       const damage=danoRecebido(intent.damage);
-      const name=foe===boss?world().boss:world().foe;
+      const name=nomeInimigo(foe);
       if(intent.damage)mapEffect(foe,state.hero,-3,damage);
       state.health=Math.max(0,state.health-damage);
       status(name+(damage?' alcançou você. −'+damage+' de vida.':intent.damage?' atingiu sua proteção.':' recuperou o fôlego.'));
@@ -337,7 +355,7 @@ function enemyTurn(waiting, tracks) {
       }
       continue;
     }
-    if(foe===boss)continue;
+    if(foe===boss || especies.get(foe.especie)?.perfil==='fixed')continue;
     if (initialDistance>1 || (initialDistance===1 && !adjacent)) {
       // Keep the first weapon accessible. Armed heroes can be followed across loose loot.
       const occupied = new Set(state.entities.filter(e=>!e.done && e!==foe &&
@@ -529,8 +547,14 @@ const adventurer=[
   'dbgbbgggagd.....','.dbbdyyhyyd.....','..dddgggbbd.....'
 ];
 const heroFeet=['.ddd','dbbd','dadd','ddhh'];
+function danoBase(k){
+  return k<0?2:gear[k].base+(state.bag[k]-1)*gear[k].growth;
+}
+function resistenciaMax(k){return gear[k].endurance+2*(state.bag[k]-1);}
+function usos(k){return state.usos?.[k]??resistenciaMax(k);}
+function disponivel(k){return state.bag[k]>0 && usos(k)>0;}
 function heldKind(){
-  return state.bag[state.equipped]>0?state.equipped:state.bag.findIndex(lv=>lv>0);
+  return disponivel(state.equipped)?state.equipped:state.bag.findIndex((lv,k)=>disponivel(k));
 }
 function paintPixels(rows,colors,x,y){
   rows.forEach((row,j)=>[...row].forEach((key,i)=>{
@@ -879,7 +903,7 @@ function drawToken(ent,x,y,boss){
     ctx.fillStyle='#16212488';
     ctx.beginPath();ctx.ellipse(x+tile*.5,y+tile*.8,tile*.31,tile*.07,0,0,2*Math.PI);ctx.fill();
     ctx.save();ctx.translate(x+tile*.5,y+tile*.84);ctx.scale(1-.024*beat,1+.045*beat);
-    paintCreature(ctx,-tile*.5,-tile*.84,tile);ctx.restore();
+    desenharEspecie(ctx,ent,tile,moving);ctx.restore();
     return;
   }
   const size=.83+.018*beat;
@@ -924,9 +948,11 @@ function examine(x,y){
   const ent=state.entities.find(e=>!e.done&&same(e,{x,y}));
   const monster=sentries().find(foe=>same(foe,{x,y}));
   if(monster && state.visible.has(id(x,y))){
-    const name=monster.type==='stairs'?world().boss:world().foe;
+    const name=nomeInimigo(monster);
     const seal=monster.type==='stairs' && (!complete() || missingSeals())?' A passagem ainda está selada.':'';
-    return name+' · Vida '+(monster.hp??monster.maxHP)+' de '+monster.maxHP+'. '+vigilanceLabel(monster)+seal;
+    const perfil=especies.get(monster.especie)?.perfil;
+    const tática=perfil==='fixed'?' Vigia o lugar e dispara a até 3 casas.':perfil==='ranged'?' Ataca a até 3 casas.':perfil==='heavy'?' Seu golpe carregado causa mais dano.':'';
+    return name+' · Vida '+(monster.hp??monster.maxHP)+' de '+monster.maxHP+'. '+vigilanceLabel(monster)+tática+seal;
   }
   const door=doorAt(x,y);
   if(door)return door.locked?'Porta de ferro com cadeado. Procure a chave deste andar.':door.open?'Porta aberta.':'Porta de madeira. Toque nela para atravessar.';
@@ -951,7 +977,7 @@ function advanceCooldowns(watchingBefore=watchingHero()){
     stopRoute();
     if(watchingBefore.includes(foe)){
       foe.alerted=true;
-      status((foe.type==='stairs'?world().boss:world().foe)+' viu você!');
+      status(nomeInimigo(foe)+' viu você!');
     }else status('Você entrou no campo de visão. Saia dele ou o monstro verá você no próximo turno.');
   }
   const p=provisoes();
@@ -1009,6 +1035,7 @@ function mirarNoInimigo(foe,k){
   if(fight?.locked || fight?.item)return;
   const aviso=texto=>{if(fight)$('feedback').textContent=texto;else status(texto);};
   if(!inReach(k,foe)){aviso('Alvo fora de alcance. Aproxime-se até ter uma linha de visão livre.');return;}
+  if(k>=0 && !disponivel(k)){aviso('Arma quebrada. Repare no baú.');return;}
   if(k>=0 && state.cooldowns[k]>0){aviso('Arma em recarga. Espere ou escolha outra arma.');return;}
   if(!fight)encounter(foe);
   if(!fight)return;
@@ -1027,7 +1054,8 @@ function refreshBelt(){
     if(!lv)return;
     const b=document.createElement('button');
     b.title=gear[k].name+' · Nível '+lv+' · Alcance '+reaches[k]+'. Segure por 4 segundos para preparar.';
-    if (state.cooldowns[k]) {
+    if(!disponivel(k)){b.disabled=true;b.title=gear[k].name+' quebrada · Repare no baú';}
+    else if (state.cooldowns[k]) {
       b.disabled=true;
       b.title+=' · recarga de '+state.cooldowns[k]+' turno(s)';
       b.dataset.cool=state.cooldowns[k];
@@ -1064,7 +1092,7 @@ function saveProgress() {
   if (!checkpoint || !state || fight?.locked) return;
   const {grid, hero, entities, word, icon, clue, health, bag, gems, potions, scrolls} = state;
   const scene = {doors:state.doors,keys:state.keys,retreating:!!state.retreating,provisoes:state.provisoes,estudos:state.estudos,depth:state.depth,seals:state.seals,grid, hero, entities, word, icon, clue, health, bag, gems, potions, scrolls,
-    armaAzul:state.armaAzul,armaPendente:fight?.armaPendente,equipped:heldKind(), facing:state.facing, cooldowns:state.cooldowns, seen:[...state.seen], deck, victory:$('victory').open,
+    usos:state.usos,armaAzul:state.armaAzul,armaPendente:fight?.armaPendente,equipped:heldKind(), facing:state.facing, cooldowns:state.cooldowns, seen:[...state.seen], deck, victory:$('victory').open,
     opponent:fight ? entities.indexOf(active) : -1, ready:fight?.ready || false};
   storeScene(scene);
 }
@@ -1130,6 +1158,9 @@ function loot(ent){
   else if(state.bag[k])state.gems[k]++;
   else state.bag[k]=1;
   if(state.bag[k]){state.bag[k]=Math.min(10,state.bag[k]+state.gems[k]);state.gems[k]=0;}
+  if(state.bag[k]>previousLevel && state.usos?.[k]!=null){
+    state.usos[k]=Math.min(resistenciaMax(k),state.usos[k]+2*(state.bag[k]-previousLevel));
+  }
   state.equipped=held>=0?held:heldKind();
   reward(previousLevel && state.bag[k]>previousLevel?'upgrade':'loot',ent,gear[k].color);
   burst(previousLevel && state.bag[k]>previousLevel?'firework-burst':'treasure-chest-open',ent);
@@ -1184,7 +1215,7 @@ function encounter(ent,item=false){
   setExamine(false);
   active=ent;
   fight={item,boss:ent.type==='stairs',turn:ent.round||1,hp:ent.hp??ent.maxHP??0,ready:false,locked:false,burn:ent.burn||0,primed:!!ent.primed};
-  if(!item && !state.bag.some(Boolean)){
+  if(!item && !state.bag.some(Boolean) && state.floor===1 && !state.depth && state.entities.some(e=>!e.done && e.type==='relic')){
     fight=null;active=null;stopRoute();status('Pegue primeiro a arma colorida ao lado da entrada. Toque na arma para se aproximar.');return;
   }
   if(!item)state.retreating=false;
@@ -1193,7 +1224,7 @@ function encounter(ent,item=false){
     for(const name of [...biomeEffects[worldIndex()].slice(1),'energy-bullet-impact',...weaponEffects.filter((_,k)=>state.bag[k])])atlas(name);
   }
   if(fight.boss)burst('summon-circle',ent,2.1,950);
-  $('encounter').textContent=item?'Guardar no baú':fight.boss?(stage()===11?'Eco de '+world().boss:world().boss):world().foe;
+  $('encounter').textContent=item?'Guardar no baú':fight.boss?(stage()===11?'Eco de '+world().boss:world().boss):nomeInimigo(ent);
   $('feedback').textContent='';
   main.classList.add('engaged');
   document.querySelectorAll('.actions > button').forEach(b=>b.inert=true);
@@ -1209,9 +1240,10 @@ function enemyIntent(){return active.alerted?intentFor(active,fight.turn,fight.h
 function intentFor(foe,round,hp){
   const cycle=(round-1+worldIndex())%3;
   const bossBonus=foe.type==='stairs'?(hp<=foe.maxHP/2?2:1):0;
-  if(cycle===1)return {name:'Golpe carregado',damage:4+bossBonus+state.difficulty};
+  const perfil=especies.get(foe.especie)?.perfil;
+  if(cycle===1)return {name:'Golpe carregado',damage:4+bossBonus+state.difficulty+Number(perfil==='heavy')*2};
   if(cycle===2)return {name:'Recuperando o fôlego',damage:0};
-  return {name:'Golpe rápido',damage:2+bossBonus+state.difficulty};
+  return {name:alcanceInimigo(foe)>1?'Disparo':'Golpe rápido',damage:2+bossBonus+state.difficulty};
 }
 function beginTurn(){
   const item=fight.item;
@@ -1315,7 +1347,7 @@ $('hear').onclick=()=>speak(fight.spoken||fight.prompt);
 function renderAttacks(){
   const box=$('attacks');box.replaceChildren();if(!fight.ready)return;
   const bonus=modificadorAtaque()+(fight.primed?2:0)+(fight.burn>0?1:0);
-  const basic=document.createElement('button');basic.textContent='Ataque simples · '+(2+bonus);basic.disabled=!inReach(-1,active);basic.onclick=()=>attack(-1);box.append(basic);
+  const basic=document.createElement('button');basic.textContent='Ataque simples · '+Math.max(0,2+bonus);basic.disabled=!inReach(-1,active);basic.onclick=()=>attack(-1);box.append(basic);
   state.bag.forEach((lv,k)=>{
     if(!lv)return;
     const b=document.createElement('button');b.className='item';b.append(weaponIcon(k,lv));
@@ -1324,9 +1356,9 @@ function renderAttacks(){
     const title=document.createElement('strong');
     title.textContent=gear[k].name+' · Nv. '+lv;
     const info=document.createElement('small');
-    info.textContent=remaining ? 'Disponível em '+remaining+(remaining===1?' turno':' turnos') : gear[k].element+' · '+(2+lv+bonus)+' de dano';
+    info.textContent=!disponivel(k)?'Quebrada · repare no baú':remaining ? 'Disponível em '+remaining+(remaining===1?' turno':' turnos') : gear[k].element+' · '+Math.max(0,danoBase(k)+bonus)+' de dano';
     details.append(title,info);b.append(details);
-    b.disabled=remaining>0 || !inReach(k,active);prepararPorPressao(b,k,()=>attack(k));box.append(b);
+    b.disabled=!disponivel(k) || remaining>0 || !inReach(k,active);prepararPorPressao(b,k,()=>attack(k));box.append(b);
   });
   const brace=document.createElement('button');
   brace.textContent='Aparar · bloquear golpe forte';
@@ -1335,7 +1367,7 @@ function renderAttacks(){
   box.append(brace);pintarArmaAzul();
 }
 function attack(k){
-  if(!fight?.ready||fight.locked||(k>=0&&(!state.bag[k]||state.cooldowns[k]>0)))return;
+  if(!fight?.ready||fight.locked||(k>=0&&(!disponivel(k)||state.cooldowns[k]>0)))return;
   if(!inReach(k,active))return;
   if(k===-2 && enemyIntent().damage<4)return;
   active.alerted=true;
@@ -1346,17 +1378,25 @@ function attack(k){
   fight.locked=true;
   $('escape').disabled=true;$('attacks').replaceChildren();
   const lv=state.bag[k]||0;
-  const damage=(parry?0:2+lv+modificadorAtaque()+(fight.primed?2:0))+(fight.burn>0?1:0);
+  const damage=Math.max(0,(parry?0:danoBase(k)+modificadorAtaque()+(fight.primed?2:0))+(fight.burn>0?1:0));
   fight.primed=parry;
   fight.burn=Math.max(0,fight.burn-1);
   advanceCooldowns();
   if(k>=0)state.cooldowns[k]=gear[k].cool-Number(k===1 && poderAtivo('cobre'));
   if(k===0)fight.burn=poderAtivo('netherita')?3:2;
-  if(k>=0)state.equipped=k;
+  if(k>=0){
+    state.equipped=k;state.usos??=[];
+    state.usos[k]=usos(k)-1;
+    if(!usos(k)){
+      if(state.armaAzul===k)state.armaAzul=null;
+      if(aim===k)aim=null;
+    }
+    refreshBelt();
+  }
   const hpBefore=fight.hp;
   fight.hp=Math.max(0,fight.hp-damage);active.hp=fight.hp;life();
   $('turn').textContent='Turno '+fight.turn+' · Seu ataque';
-  $('feedback').textContent=parry?'Você aparou! +2 de dano no próximo ataque.':(k<0?'Impacto!':gear[k].tip)+' Dano: '+damage+'.';
+  $('feedback').textContent=parry?'Você aparou! +2 de dano no próximo ataque.':(k<0?'Impacto!':gear[k].tip)+' Dano: '+damage+'.'+(k>=0 && !usos(k)?' A arma quebrou. Repare no baú.':'');
   mapEffect(state.hero,parry?state.hero:active,k,damage,hpBefore);
   burst(parry?'shield-parry':weaponEffects[k]||'energy-bullet-impact',parry?state.hero:active,1.65,420);
   if(k>=0)burst(conditionEffects[k],k===3?state.hero:active,.95,650,120);
@@ -1383,15 +1423,15 @@ function attack(k){
       }
       return;
     }
-    const rangedBoss=distant && fight.boss;
-    const incoming=(distant && !rangedBoss)||parry||k===1||k===3?0:k===2?Math.min(1,intent.damage):intent.damage;
+    const rangedResponse=distant && distance(state.hero,active)<=alcanceInimigo(active) && clearLine(active.x,active.y);
+    const incoming=(distant && !rangedResponse)||parry||k===1||k===3?0:k===2?Math.min(1,intent.damage):intent.damage;
     const hit=danoRecebido(incoming);
     $('turn').textContent='Turno '+fight.turn+' · Vez do oponente';
-    if((!distant || rangedBoss) && intent.damage>0 && k!==1){
+    if((!distant || rangedResponse) && intent.damage>0 && k!==1){
       mapEffect(active,state.hero,-3,hit);
       burst(biomeEffects[worldIndex()][intent.name==='Golpe carregado'?2:1],state.hero,1.45,480);
     }
-    if(distant && !rangedBoss){
+    if(distant && !rangedResponse){
       fight.turn++;
       Object.assign(active,{round:fight.turn,burn:fight.burn,primed:fight.primed});
       const tracks=new Map();
@@ -1480,13 +1520,23 @@ $('bag').onclick=()=>{
   gear.forEach((g,i)=>{
     if(!state.bag[i]&&!state.gems[i])return;
     const row=document.createElement('div'), details=document.createElement('div'), caption=document.createElement('small');
-    row.className='relic-card';
-    caption.textContent=state.bag[i]?'Nível '+state.bag[i]+' · '+g.element+' · '+g.cool+' turnos de recarga':'Fragmentos guardados: '+state.gems[i];
+    row.className='relic-card weapon-card';
+    caption.textContent=state.bag[i]?'Nível '+state.bag[i]+' · '+g.element+' · Dano base '+danoBase(i)+' · Durabilidade '+usos(i)+'/'+resistenciaMax(i)+' · '+g.cool+' turnos de recarga'+(!usos(i)?' · Quebrada':''):'Fragmentos guardados: '+state.gems[i];
     details.append(g.name+(state.bag[i]===10?' suprema':''),caption);
     row.append(card(4+i),details);
-    if(state.bag[i])row.append(botaoDaMochila(heldKind()===i?'Em punho':'Empunhar',()=>{
+    if(disponivel(i))row.append(botaoDaMochila(heldKind()===i?'Em punho':'Empunhar',()=>{
       state.equipped=i;state.armaAzul=null;aim=null;turnoDaMochila(g.name+' em punho.');
     },heldKind()===i));
+    if(state.bag[i] && usos(i)<resistenciaMax(i)){
+      const estoque=oficina().estoque;
+      const material=Object.keys(materiais).find(m=>estoque[m]>=2);
+      row.append(botaoDaMochila(material?'Reparar · 2 '+materiais[material].nome:'Reparar · requer 2 materiais iguais',()=>{
+        if(!material || estoque[material]<2 || usos(i)>=resistenciaMax(i))return;
+        estoque[material]-=2;state.usos??=[];state.usos[i]=resistenciaMax(i);
+        turnoDaMochila(g.name+' reparada.');
+      },!material));
+      row.lastElementChild.classList.add('reparo');
+    }
     $('lootList').append(row);
   });
   listarProvisoes();mostrarForja();showMedals();

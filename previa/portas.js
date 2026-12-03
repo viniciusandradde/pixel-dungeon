@@ -33,7 +33,13 @@ function furnishDoors() {
   }
   const gate=shuffle(gates)[0];
   if (gate) {
-    const {x,y,dx,dy}=gate, treasure={x:x+dx,y:y+dy,type:'gem',kind:(state.floor+state.depth+4)%4};
+    const {x,y,dx,dy}=gate;
+    // Uma única recompensa, sorteada ao gerar o nicho e preservada nas revisitas.
+    const sorte=Math.random();
+    const tipo=sorte<.08?'relic':sorte<.24?'gem':sorte<.32?'anel':sorte<.55?'potion':sorte<.75?'scroll':'comida';
+    const treasure={x:x+dx,y:y+dy,type:tipo};
+    if(tipo==='relic'||tipo==='gem')treasure.kind=Math.floor(Math.random()*gear.length);
+    if(tipo==='anel')treasure.tipoAnel=sortearAnel();
     state.grid[y][x]=state.grid[treasure.y][treasure.x]=1;
     state.doors.push({x,y,locked:true,open:false});
     state.entities.push(treasure);

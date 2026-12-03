@@ -13,10 +13,10 @@ const worlds = [
   ['Biblioteca do Eclipse','Sombra de papel','Dragão de Tinta','📜','#58465e','#76617b','O dragão se encolhe entre as estantes. Luma abre o livro. Agora vocês sabem o que ler.','“Lume!” Ao ouvir seu nome, o dragão acende as onze lanternas. Ele aprende a ler sua primeira história e deixa uma página em branco para a sua.']
 ].map(([name,foe,boss,icon,stone,light,story,ending])=>({name,foe,boss,icon,stone,light,story,ending}));
 const gear=[
-  {name:'Espada',word:'ESPADA',element:'Fogo',color:'#ff9864',symbol:'🔥',cool:2,tip:'A brasa continua queimando no próximo turno.'},
-  {name:'Arco e flecha',word:'FLECHA',element:'Raio',color:'#f5d75c',symbol:'⚡',cool:3,tip:'O choque impede o próximo ataque inimigo.'},
-  {name:'Lança',word:'LANÇA',element:'Gelo',color:'#84daef',symbol:'❄️',cool:2,tip:'O gelo reduz o dano do contra-ataque.'},
-  {name:'Escudo',word:'ESCUDO',element:'Terra',color:'#9cdc96',symbol:'🪨',cool:2,tip:'A barreira absorve o contra-ataque.'}
+  {name:'Espada',word:'ESPADA',element:'Fogo',base:5,growth:2,endurance:16,color:'#ff9864',symbol:'🔥',cool:2,tip:'A brasa continua queimando no próximo turno.'},
+  {name:'Arco e flecha',word:'FLECHA',element:'Raio',base:3,growth:1,endurance:20,color:'#f5d75c',symbol:'⚡',cool:3,tip:'O choque impede o próximo ataque inimigo.'},
+  {name:'Lança',word:'LANÇA',element:'Gelo',base:4,growth:2,endurance:18,color:'#84daef',symbol:'❄️',cool:2,tip:'O gelo reduz o dano do contra-ataque.'},
+  {name:'Escudo',word:'ESCUDO',element:'Terra',base:2,growth:1,endurance:25,color:'#9cdc96',symbol:'🪨',cool:2,tip:'A barreira absorve o contra-ataque.'}
 ];
 const stagesPerWorld=22;
 const lastStage=worlds.length*stagesPerWorld;
